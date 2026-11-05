@@ -1,0 +1,13 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Focus Budget palette</title>
+<style>body{font:14px -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;margin:40px;color:#1D1D1F;max-width:860px}
+h1{font-size:26px;margin:0 0 4px}h2{font-size:17px;margin:32px 0 8px}p{color:#5F5F64;margin:4px 0 12px}
+table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:8px 12px 8px 0;border-bottom:1px solid rgba(0,0,0,.1);font-variant-numeric:tabular-nums}
+.s{display:inline-block;width:18px;height:18px;border-radius:5px;margin-right:8px;vertical-align:middle;border:1px solid rgba(0,0,0,.08)}
+.ramp{display:flex;gap:2px}.ramp div{flex:1;height:36px;border-radius:4px}</style></head><body>
+<h1>Focus Budget palette</h1><p>Contrast is measured against white (light) and #1E1E1E (dark). Offline in light mode is below 3:1, so it always carries a text label and a table view.</p>
+<h2>Data and status</h2>
+<table><tr><th>Token</th><th>Light</th><th>Dark</th><th>Contrast light</th><th>Contrast dark</th></tr><tr><td>Productive</td><td><span class="s" style="background:#2A78D6"></span>#2A78D6</td><td><span class="s" style="background:#3987E5"></span>#3987E5</td><td>4.42:1</td><td>4.58:1</td></tr><tr><td>Distracting</td><td><span class="s" style="background:#EB6834"></span>#EB6834</td><td><span class="s" style="background:#D95926"></span>#D95926</td><td>3.2:1</td><td>4.29:1</td></tr><tr><td>Offline</td><td><span class="s" style="background:#1BAF7A"></span>#1BAF7A</td><td><span class="s" style="background:#199E70"></span>#199E70</td><td>2.82:1</td><td>4.9:1</td></tr><tr><td>Warning</td><td><span class="s" style="background:#FAB219"></span>#FAB219</td><td><span class="s" style="background:#FAB219"></span>#FAB219</td><td>1.83:1</td><td>9.09:1</td></tr><tr><td>Exceeded</td><td><span class="s" style="background:#D03B3B"></span>#D03B3B</td><td><span class="s" style="background:#D03B3B"></span>#D03B3B</td><td>4.8:1</td><td>3.47:1</td></tr></table>
+<h2>Month heatmap ramp (light)</h2><div class="ramp"><div style="background:#CDE2FB"></div><div style="background:#9DB7D7"></div><div style="background:#6D8CB3"></div><div style="background:#3D618F"></div><div style="background:#0D366B"></div></div>
+<p>#CDE2FB · #9DB7D7 · #6D8CB3 · #3D618F · #0D366B. The dark-mode ramp still has to be defined and validated.</p>
+<h2>Rules</h2><p>Accent never encodes data. Productive is always blue, Distracting always orange, Offline always aqua. Red is only for the exceeded budget state, with an icon and text. Calendar events use neutral gray, never a data colour.</p>
+</body></html>

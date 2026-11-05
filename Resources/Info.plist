@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleExecutable</key><string>FocusBudget</string>
+    <key>CFBundleIdentifier</key><string>com.focusbudget.app</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleName</key><string>Focus Budget</string>
+    <key>CFBundleDisplayName</key><string>Focus Budget</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>LSMinimumSystemVersion</key><string>26.0</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+    <key>LSUIElement</key><true/>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSHumanReadableCopyright</key><string>Copyright © 2026</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Focus Budget reads your calendar, read-only, to find free stretches for focused work and to know when you are in a meeting. Event titles are shown while you look at them and are never stored.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>Focus Budget reads your reminders, read-only, so you can pick the one to three tasks that matter today. Reminder titles are never stored.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Focus Budget reads only the website host of the tab in front, such as youtube.com, to count time on sites. It never reads page content.</string>
+    <key>NSFocusStatusUsageDescription</key>
+    <string>Focus Budget stays quiet while Do Not Disturb or a Focus is on.</string>
+</dict>
+</plist>

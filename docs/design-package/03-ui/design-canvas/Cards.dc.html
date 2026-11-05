@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Nudge and reminder</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:default;text-align:left}
+</style>
+</helmet>
+<div style="width:420px;height:780px;box-sizing:border-box;padding:36px 30px;background:#E9E9EE;border-radius:26px;color:#1D1D1F;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Inter',system-ui,sans-serif;font-size:13px;line-height:1.35;font-variant-numeric:tabular-nums;display:flex;flex-direction:column;gap:44px">
+
+  <div>
+    <div style="color:#55555A;margin:0 4px 10px">When you drift, after 15 seconds</div>
+    <div style="width:340px;box-sizing:border-box;padding:16px 18px;border-radius:26px;background:rgba(255,255,255,0.78);border:1px solid rgba(0,0,0,0.08);backdrop-filter:blur(30px);display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:center;gap:8px">
+        <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="#8A5A00" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.5l7 12.5H2z"/><path d="M9 7.5v3.2M9 12.8v.1"/></svg>
+        <span style="font-weight:600;flex:1">Drifting? 11 min of budget left.</span>
+        <button aria-label="Dismiss" style="width:28px;height:28px;margin:-6px -8px -6px 0;display:flex;align-items:center;justify-content:center;color:#55555A"><svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></button>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button style="height:32px;padding:0 16px;border-radius:999px;background:#0066D6;color:#fff;font-weight:600;display:flex;align-items:center">Back to work</button>
+        <button style="height:32px;padding:0 14px;border-radius:999px;background:rgba(0,0,0,0.07);display:flex;align-items:center;font-weight:500">This is work</button>
+        <button style="height:32px;padding:0 10px;border-radius:999px;color:#0058BA;display:flex;align-items:center;font-weight:500">Snooze 10 min</button>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <div style="color:#55555A;margin:0 4px 10px">When the budget runs out</div>
+    <div style="width:360px;box-sizing:border-box;padding:18px 20px 20px;border-radius:28px;background:rgba(255,255,255,0.82);border:1px solid rgba(0,0,0,0.08);backdrop-filter:blur(30px);display:flex;flex-direction:column;gap:14px">
+      <div style="display:flex;align-items:center;gap:9px">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#B3261E" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.5l7 12.5H2z"/><path d="M9 7.5v3.2M9 12.8v.1"/></svg>
+        <span style="font-weight:600;font-size:15px;flex:1">Budget used up</span>
+        <button aria-label="Dismiss" style="width:28px;height:28px;margin:-6px -8px -6px 0;display:flex;align-items:center;justify-content:center;color:#55555A"><svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></button>
+      </div>
+      <div>
+        <div>You've used 60 of 60 minutes today. Time to get back to work.</div>
+        <div style="position:relative;margin-top:12px;height:8px;border-radius:999px;background:rgba(60,60,67,0.12)" role="img" aria-label="60 of 60 minutes used"><div style="position:absolute;inset:0;border-radius:999px;background:#D03B3B"></div></div>
+        <div style="color:#55555A;margin-top:6px;font-size:12px">Over by 0m. 5 more minutes: 2 left today.</div>
+        <div style="margin-top:10px;font-weight:500">Now: Draft Q4 proposal</div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button style="height:36px;padding:0 20px;border-radius:999px;background:#0066D6;color:#fff;font-weight:600;display:flex;align-items:center">Back to work</button>
+        <button style="height:36px;padding:0 16px;border-radius:999px;background:rgba(0,0,0,0.07);display:flex;align-items:center;font-weight:500">5 more min</button>
+        <button style="height:36px;padding:0 16px;border-radius:999px;background:rgba(0,0,0,0.07);display:flex;align-items:center;font-weight:500">I'm working</button>
+      </div>
+    </div>
+  </div>
+  <div>
+    <div style="color:#55555A;margin:0 4px 10px">When a meeting is close</div>
+    <div style="width:340px;box-sizing:border-box;padding:16px 18px;border-radius:26px;background:rgba(255,255,255,0.78);border:1px solid rgba(0,0,0,0.08);backdrop-filter:blur(30px);display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:center;gap:8px">
+        <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="#8A5A00" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.5l7 12.5H2z"/><path d="M9 7.5v3.2M9 12.8v.1"/></svg>
+        <span style="font-weight:600;flex:1">Drifting? Your Design review starts in 10 min.</span>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button style="height:32px;padding:0 16px;border-radius:999px;background:#0066D6;color:#fff;font-weight:600;display:flex;align-items:center">Back to work</button>
+        <button style="height:32px;padding:0 14px;border-radius:999px;background:rgba(0,0,0,0.07);display:flex;align-items:center;font-weight:500">This is work</button>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":420,"height":780}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

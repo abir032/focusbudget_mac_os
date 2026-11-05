@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Today</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:default;text-align:left}
+a{color:inherit}
+.row:hover{background:var(--hover)}
+</style>
+</helmet>
+<div style="width:1120px;height:760px;box-sizing:border-box;display:flex;border-radius:26px;overflow:hidden;border:1px solid var(--sep);background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Inter',system-ui,sans-serif;font-size:13px;line-height:1.35;font-variant-numeric:tabular-nums;{{vars}}">
+
+  <!-- Sidebar -->
+  <nav aria-label="Sections" style="width:220px;flex:none;box-sizing:border-box;padding:16px 12px;background:var(--side);backdrop-filter:blur(30px);display:flex;flex-direction:column;gap:2px;border-right:1px solid var(--sep)">
+    <div style="display:flex;gap:8px;padding:2px 6px 22px" aria-hidden="true">
+      <span style="width:12px;height:12px;border-radius:50%;background:#FF5F57"></span>
+      <span style="width:12px;height:12px;border-radius:50%;background:#FEBC2E"></span>
+      <span style="width:12px;height:12px;border-radius:50%;background:#28C840"></span>
+    </div>
+    <button style="display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:10px;background:var(--accentTint);color:var(--accent);font-weight:600" aria-current="page">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.4 1.6"/></svg>Today</button>
+    <button style="display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:10px"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><rect x="1.5" y="2.5" width="9" height="3" rx="1.5"/><rect x="5" y="6.5" width="9.5" height="3" rx="1.5"/><rect x="1.5" y="10.5" width="6" height="3" rx="1.5"/></svg>Plan</button>
+    <button style="display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:10px">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"/></svg>Week</button>
+    <button style="display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:10px">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2"/><path d="M2 6h12M2 10h12M6 2v12M10 2v12"/></svg>Month</button>
+    <div style="height:1px;background:var(--sep);margin:10px 8px"></div>
+    <button style="display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:10px">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1.2"/><rect x="9" y="2" width="5" height="5" rx="1.2"/><rect x="2" y="9" width="5" height="5" rx="1.2"/><rect x="9" y="9" width="5" height="5" rx="1.2"/></svg>Apps &amp; Sites</button>
+    <button style="display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:10px">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><rect x="1.5" y="5" width="13" height="6" rx="3"/><path d="M8 5v6"/></svg>Blocks</button>
+    <button style="display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:10px">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12.5c2-5 4-1 6-4s3-4 6-6"/><circle cx="13.5" cy="2.8" r="1.2"/></svg>Journey</button>
+    <div style="flex:1"></div>
+    <button style="display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:10px">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg>Settings</button>
+  </nav>
+
+  <!-- Main column -->
+  <main style="flex:1;min-width:0;display:flex;flex-direction:column">
+    <!-- Toolbar -->
+    <div style="height:56px;flex:none;box-sizing:border-box;padding:0 24px;display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--sep)">
+      <div style="display:flex;gap:2px;padding:3px;border-radius:999px;background:var(--glass);border:1px solid var(--sep);backdrop-filter:blur(20px)">
+        <button aria-label="Previous day" style="width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 2L3.5 6l4 4"/></svg></button>
+        <button aria-label="Next day" style="width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;opacity:.4"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 2l4 4-4 4"/></svg></button>
+      </div>
+      <div style="display:flex;padding:3px;border-radius:999px;background:var(--glass);border:1px solid var(--sep);backdrop-filter:blur(20px)">
+        <button style="padding:4px 14px;border-radius:999px;background:var(--selected);font-weight:600">Day</button>
+        <button style="padding:4px 14px;border-radius:999px;color:var(--sub)">Week</button>
+        <button style="padding:4px 14px;border-radius:999px;color:var(--sub)">Month</button>
+      </div>
+      <div style="font-weight:600;font-size:15px;margin-left:6px">Wednesday, 4 November</div>
+      <div style="flex:1"></div>
+      <button aria-label="Search" style="width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--glass);border:1px solid var(--sep)"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="6" r="4.2"/><path d="M9.2 9.2L12.5 12.5"/></svg></button>
+    </div>
+
+    <div style="flex:1;min-height:0;padding:28px 32px 24px;display:flex;flex-direction:column;gap:30px;overflow:hidden">
+
+      <!-- Score, budget, totals -->
+      <div style="display:flex;gap:44px;align-items:flex-start">
+        <div style="width:170px;flex:none">
+          <div style="color:var(--sub)">Focus Score</div>
+          <div style="font-size:64px;font-weight:600;line-height:1.05;letter-spacing:-1.5px;margin-top:2px">{{score}}</div>
+          <div style="color:var(--sub);margin-top:4px">Up 6 from yesterday</div>
+        </div>
+
+        <div style="flex:1;min-width:0;padding-top:2px">
+          <div style="display:flex;justify-content:space-between;align-items:baseline">
+            <div style="color:var(--sub)">Distraction budget</div>
+            <div style="color:var(--sub)">Resets in 12h 18m</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:20px;font-weight:600">
+            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="var(--warnText)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.5l7 12.5H2z"/><path d="M9 7.5v3.2M9 12.8v.1"/></svg>
+            <span>{{leftText}}</span><span style="font-weight:400;color:var(--sub);font-size:15px">of 60m</span>
+          </div>
+          <div style="position:relative;margin-top:14px;height:10px;border-radius:999px;background:var(--track)" role="img" aria-label="{{budgetA11y}}">
+            <div style="{{fillStyle}}"></div>
+            <div style="position:absolute;left:80%;top:-3px;width:2px;height:16px;background:var(--text);opacity:.55;border-radius:1px"></div>
+          </div>
+          <div style="position:relative;height:16px;margin-top:6px;color:var(--sub);font-size:11px">
+            <span style="position:absolute;left:0">0</span>
+            <span style="position:absolute;left:80%;transform:translateX(-50%)">80%</span>
+            <span style="position:absolute;right:0">60m</span>
+          </div>
+        </div>
+
+        <div style="width:260px;flex:none">
+          <sc-for list="{{totals}}" as="t" hint-placeholder-count="4">
+            <div style="display:flex;align-items:center;gap:10px;padding:5px 0;border-bottom:1px solid var(--sep)">
+              <span style="width:10px;height:10px;border-radius:3px;{{t.swatch}}"></span>
+              <span style="flex:1">{{t.label}}</span>
+              <span style="font-weight:500">{{t.value}}</span>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+
+      <!-- Day ribbon -->
+      <section aria-label="Day ribbon">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px">
+          <h2 style="margin:0;font-size:15px;font-weight:600">Your day so far</h2>
+          <div style="color:var(--sub)">Tracking since 08:12</div>
+        </div>
+        <div style="position:relative;height:28px;border-radius:999px;overflow:hidden;background:var(--track)" role="img" aria-label="Day timeline from 08:00 to 15:42: five focus stretches, three distraction periods, a 1 hour 5 minute lunch block, 36 minutes of neutral apps and a 3 minute gap.">
+          <sc-for list="{{segs}}" as="s" hint-placeholder-count="12">
+            <div style="{{s.style}}"></div>
+          </sc-for>
+        </div>
+        <div style="position:relative;height:34px;margin-top:6px;color:var(--sub);font-size:11px">
+          <sc-for list="{{ticks}}" as="k" hint-placeholder-count="8">
+            <span style="position:absolute;top:0;{{k.pos}}">{{k.label}}</span>
+          </sc-for>
+          <span style="position:absolute;top:16px;left:{{lunchLeft}};color:var(--text);font-weight:500;display:flex;align-items:center;gap:5px">
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M3 1.5v3.5M5 1.5v3.5M4 5v5.5M8.5 1.5c-1.2 1-1.5 3-1.5 4.5h1.5v4.5"/></svg>Lunch block 1h 05m</span>
+        </div>
+        <div style="display:flex;gap:22px;margin-top:2px;font-size:12px;color:var(--text)">
+          <span style="display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:3px;background:var(--prod)"></span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="4.8"/><path d="M3.8 6.2l1.6 1.6 3-3.4"/></svg>Productive</span>
+          <span style="display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:3px;background:var(--dist)"></span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 1.5l5 8.8H1z"/><path d="M6 5v2.3"/></svg>Distracting</span>
+          <span style="display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:3px;background:var(--off)"></span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><rect x="1" y="3.5" width="10" height="5" rx="2.5"/></svg>Offline</span>
+          <span style="display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:3px;background:var(--neu)"></span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="6" r="4.8"/><path d="M3.8 6h4.4"/></svg>Neutral</span>
+          <span style="color:var(--sub);margin-left:auto">Gaps are time away or paused</span>
+        </div>
+      </section>
+
+      <!-- Table + insights -->
+      <div style="display:flex;gap:44px;flex:1;min-height:0">
+        <section style="flex:1;min-width:0">
+          <h2 style="margin:0 0 6px;font-size:15px;font-weight:600">Top apps and sites</h2>
+          <div style="display:flex;padding:6px 0;color:var(--sub);font-size:12px;border-bottom:1px solid var(--sep)">
+            <span style="flex:1">Name</span><span style="width:110px">Category</span><span style="width:76px;text-align:right">Today</span><span style="width:84px;text-align:right">7-day avg</span>
+          </div>
+          <sc-for list="{{apps}}" as="a" hint-placeholder-count="8">
+            <div class="row" style="display:flex;align-items:center;padding:0 0;height:31px;border-bottom:1px solid var(--sep)">
+              <span style="flex:1;min-width:0;display:flex;align-items:center;gap:10px">
+                <span style="width:20px;height:20px;border-radius:5px;background:var(--mono);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:600;color:var(--sub)">{{a.mono}}</span>
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{a.name}}</span>
+              </span>
+              <span style="width:110px;display:flex"><span style="display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;border-radius:999px;font-size:12px;{{a.chip}}"><span style="width:6px;height:6px;border-radius:50%;{{a.dot}}"></span>{{a.cat}}</span></span>
+              <span style="width:76px;text-align:right;font-weight:500">{{a.today}}</span>
+              <span style="width:84px;text-align:right;color:var(--sub)">{{a.avg}}</span>
+            </div>
+          </sc-for>
+        </section>
+
+        <section style="width:260px;flex:none">
+          <h2 style="margin:0 0 10px;font-size:15px;font-weight:600">Insights</h2>
+          <p style="margin:0 0 14px;max-width:34ch">Most of today's distraction came between 14:05 and 14:53.</p>
+          <p style="margin:0 0 14px;max-width:34ch">Your longest focus stretch was 1h 28m, starting at 08:12.</p>
+          <p style="margin:0 0 10px;max-width:34ch">Reddit passed 15 minutes today.</p>
+          <button style="color:var(--accent);font-weight:500">Set a cap for Reddit</button>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"accent":{"editor":"color","default":"#0066D6"},"$preview":{"width":1120,"height":760}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const dark = this.props.dark === true || this.props.dark === 'true';
+    const accent = this.props.accent ?? '#0066D6';
+    const L = {
+      bg:'#FFFFFF', text:'#1D1D1F', sub:'#5F5F64', sep:'rgba(0,0,0,0.10)', side:'rgba(244,244,246,0.78)',
+      glass:'rgba(255,255,255,0.7)', selected:'rgba(0,0,0,0.08)', hover:'rgba(0,0,0,0.035)', track:'rgba(60,60,67,0.12)',
+      prod:'#2A78D6', dist:'#EB6834', off:'#1BAF7A', neu:'rgba(110,110,115,0.35)', mono:'rgba(60,60,67,0.10)', warn:'#FAB219', warnText:'#8A5A00', acc: accent, accTint:'rgba(0,102,214,0.12)'
+    };
+    const D = {
+      bg:'#1E1E1E', text:'#F5F5F7', sub:'#A1A1A6', sep:'rgba(255,255,255,0.12)', side:'rgba(44,44,46,0.82)',
+      glass:'rgba(70,70,74,0.6)', selected:'rgba(255,255,255,0.14)', hover:'rgba(255,255,255,0.05)', track:'rgba(235,235,245,0.14)',
+      prod:'#3987E5', dist:'#D95926', off:'#199E70', neu:'rgba(161,161,166,0.38)', mono:'rgba(255,255,255,0.10)', warn:'#FAB219', warnText:'#FAB219', acc: dark && accent === '#0066D6' ? '#4C9AFF' : accent, accTint:'rgba(76,154,255,0.20)'
+    };
+    const c = dark ? D : L;
+    const vars = `--bg:${c.bg};--text:${c.text};--sub:${c.sub};--sep:${c.sep};--side:${c.side};--glass:${c.glass};--selected:${c.selected};--hover:${c.hover};--track:${c.track};--prod:${c.prod};--dist:${c.dist};--off:${c.off};--neu:${c.neu};--mono:${c.mono};--warn:${c.warn};--warnText:${c.warnText};--accent:${c.acc};--accentTint:${c.accTint};`;
+
+    const t = (h, m) => h * 60 + m;
+    const start = t(8, 0), now = t(15, 42), span = now - start;
+    const raw = [
+      [t(8,12), t(9,40), 'p'], [t(9,40), t(9,52), 'n'], [t(9,52), t(10,31), 'p'], [t(10,31), t(10,44), 'd'],
+      [t(10,44), t(11,50), 'p'], [t(11,50), t(12,2), 'n'], [t(12,2), t(13,7), 'o'], [t(13,10), t(14,5), 'p'],
+      [t(14,5), t(14,22), 'd'], [t(14,22), t(14,34), 'n'], [t(14,34), t(14,53), 'd'], [t(14,53), t(15,42), 'p']
+    ];
+    const col = { p:'var(--prod)', d:'var(--dist)', o:'var(--off)', n:'var(--neu)' };
+    const sum = { p:0, d:0, o:0, n:0 };
+    const segs = raw.map(([a, b, k]) => {
+      sum[k] += b - a;
+      const left = ((a - start) / span) * 100, w = ((b - a) / span) * 100;
+      return { style: `position:absolute;top:0;bottom:0;left:${left}%;width:calc(${w}% - 2px);background:${col[k]};border-radius:3px` };
+    });
+    const fmt = (m) => { const h = Math.floor(m / 60), mm = m % 60; return h ? `${h}h ${String(mm).padStart(2, '0')}m` : `${mm}m`; };
+    const score = Math.round(100 * sum.p / (sum.p + sum.d));
+    const budget = 60, used = sum.d, left = budget - used;
+    const sw = (k) => `background:${col[k]}`;
+    const totals = [
+      { label: 'Productive', value: fmt(sum.p), swatch: sw('p') },
+      { label: 'Distracting', value: fmt(sum.d), swatch: sw('d') },
+      { label: 'Offline', value: fmt(sum.o), swatch: sw('o') },
+      { label: 'Neutral', value: fmt(sum.n), swatch: sw('n') }
+    ];
+    const ticks = [];
+    for (let h = 9; h <= 15; h++) {
+      const p = ((t(h, 0) - start) / span) * 100;
+      ticks.push({ label: `${String(h).padStart(2, '0')}:00`, pos: `left:${p}%;transform:translateX(-50%)` });
+    }
+    const lunchLeft = (((t(12, 2) - start) / span) * 100) + '%';
+    const chip = (k) => ({
+      p: ['background:rgba(42,120,214,0.14)', 'background:var(--prod)', 'Productive'],
+      d: ['background:rgba(235,104,52,0.16)', 'background:var(--dist)', 'Distracting'],
+      n: ['background:var(--mono)', 'background:var(--neu)', 'Neutral']
+    })[k];
+    const mk = (name, mono, k, today, avg) => { const [ch, dot, cat] = chip(k); return { name, mono, chip: ch, dot, cat, today, avg }; };
+    const apps = [
+      mk('Xcode', 'X', 'p', '2h 03m', '2h 20m'),
+      mk('Figma', 'F', 'p', '1h 11m', '48m'),
+      mk('Visual Studio Code – Insiders', 'VS', 'p', '58m', '1h 02m'),
+      mk('Notion', 'N', 'p', '45m', '39m'),
+      mk('youtube.com', 'Y', 'd', '28m', '31m'),
+      mk('Slack', 'S', 'n', '24m', '41m'),
+      mk('reddit.com', 'R', 'd', '21m', '12m'),
+      mk('Messages', 'M', 'n', '12m', '15m')
+    ];
+    const pct = Math.min(100, (used / budget) * 100);
+    return {
+      vars, score, segs, totals, ticks, lunchLeft, apps,
+      leftText: `${left}m left`,
+      budgetA11y: `${left} minutes left of ${budget}. ${used} used, 82 percent.`,
+      fillStyle: `position:absolute;left:0;top:0;bottom:0;width:${pct}%;border-radius:999px;background:var(--warn)`
+    };
+  }
+}
+</script>
+</body>
+</html>
