@@ -61,6 +61,23 @@ enum Snapshotter {
         model.breakSession = nil
     }
 
+    /// `--only=rests`: a movement in the activity corner plays twice, rests, and plays again when pointed at. About 20 seconds.
+    private static func rests(_ model: AppModel) async {
+        CrewNSView.pretendInFront = true
+        let v = CrewNSView(frame: CGRect(x: 0, y: 0, width: 170, height: 170))
+        let w = NSPanel(contentRect: v.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        w.contentView = v; w.isReleasedWhenClosed = false; w.hidesOnDeactivate = false; w.orderFrontRegardless()
+        for g in [CrewGesture.stretch, .walk] {
+            v.plays = 2; v.act = .gesture(g)
+            let began = CACurrentMediaTime()
+            while !v.hasPlayedOut, CACurrentMediaTime() - began < 20 { try? await Task.sleep(for: .milliseconds(50)) }
+            print(String(format: "%@ rests after %.1f s", g.rawValue, CACurrentMediaTime() - began))
+            v.playAgain()
+            print("\(g.rawValue) plays again: \(!v.hasPlayedOut)")
+        }
+        w.orderOut(nil)
+    }
+
     /// `--only=play`: clicks, strokes, carries, shakes and drops the character in a window and on the desktop. About 45 seconds.
     private static func play(_ model: AppModel, _ dir: String) async {
         SceneNSView.pretendInFront = true; CrewNSView.pretendInFront = true; CrewController.testing = true
@@ -214,6 +231,16 @@ enum Snapshotter {
         }.background(Color(hex: 0x9FB0A8)))
         shot("make-character", 880, 640, MakeCharacterView {})
         shot("pro", 440, 600, ProSheet())
+        for c in [ShopCategory.ribbonTexture, .appIcon] { shot("shop-\(c)", 836, 760, JourneyView(category: c)) }
+        shot("sheet-export", 440, 330, ExportSheet { _ in }); shot("sheet-idle-apps", 440, 460, IdleAppsSheet())
+        if filter?.contains("shop") == true {
+            let d = model.dayCal.interval(containing: model.now)
+            let day: [RibbonSegment] = Aggregator.ribbon(model.liveSlices)
+            for i in Shop.items where i.category == .ribbonTexture {
+                shot("shop-day-\(i.id)", 700, 110, DayStrip(segments: day, start: day.first?.start ?? d.start, end: day.last?.end ?? d.end, label: "").padding(12).background(FB.Ink.paper).onAppear { model.inventory = [i.id: "ribbon"] })
+            }
+            for i in Shop.items where i.category == .appIcon { if let p = DockIcon.image(i.id, side: 512, margin: 0.098) { try? NSBitmapImageRep(cgImage: p).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/shopicon-\(i.id).png")) } }
+        }
         for t in SettingsTab.allCases { shots.append(Shot(name: "settings-\(t.rawValue)", size: CGSize(width: 780, height: 720), view: AnyView(SettingsView(ownWindow: true).environment(model).themed(model).onAppear { model.settingsTab = t }), titled: true)) }
         for p in 0..<9 { shot("onboarding-\(p + 1)", 720, 630, OnboardingView(startPage: p)) }
         shots.append(Shot(name: "break", size: CGSize(width: 400, height: 600), view: AnyView(BreakView().environment(model).themed(model).onAppear { model.breakSession = BreakSession(.stretch, wheelchair: false) })))
@@ -260,6 +287,7 @@ enum Snapshotter {
                 for (n, i) in [("layers", c.layers), ("drawing", c.drawing)] { if let i { try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/scene-\(mood.rawValue)-\(n).png")) } }
             }
         }
+        if filter?.contains("rests") == true { await rests(model) }
         if filter?.contains("cost") == true { await cost(model) }
         if filter?.contains("play") == true { await play(model, dir) }
         if filter?.contains("desk") == true { await desk(model, dir) }

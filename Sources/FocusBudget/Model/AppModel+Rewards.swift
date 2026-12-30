@@ -20,6 +20,7 @@ extension AppModel {
         coinsToday = store.earnedCoins(dayKey: dayKey)
         journeyHours = store.journeyHours()
         inventory = store.inventory()
+        showDockIcon()
         badges = store.badges()
         chests = store.chests()
         streak = store.value(StreakState.self, for: "streak", table: "meta") ?? StreakState()
@@ -142,6 +143,9 @@ extension AppModel {
         inventory.first { $0.value == slot }.flatMap { Shop.item($0.key) }
     }
 
+    /// The original icon comes back when the playful layer is off.
+    func showDockIcon() { DockIcon.show(playfulOn ? equippedItem(slot: "icon")?.id : nil) }
+
     func buy(_ item: ShopItem) -> Bool {
         guard !owns(item.id), coins >= item.price else { return false }
         _ = try? store.addLedger([LedgerDraft(dayKey: dayKey, kind: .purchase, ref: item.id, coins: -item.price)], now: now)
@@ -170,7 +174,7 @@ extension AppModel {
             }
         }
         let pool = Shop.items.filter { inBucket($0) && !owns($0.id) }
-        let fallback = Shop.items.filter { $0.category != .capsuleSkin && !owns($0.id) }
+        let fallback = Shop.items.filter { [.outfit, .backdrop].contains($0.category) && !owns($0.id) }
         if let item = (pool.isEmpty ? fallback : pool).randomElement() {
             try? store.addItem(item.id, now: now)
             try? store.openChest(id: chest.id, item: item.id, now: now)

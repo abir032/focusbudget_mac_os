@@ -528,7 +528,7 @@ private struct PrivacyTab: View {
 }
 
 /// What leaves the app and for which days (spec S11).
-private struct ExportSheet: View {
+struct ExportSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var everything = true
@@ -648,7 +648,7 @@ private struct ExcludedSheet: View {
 }
 
 /// Watching a video or sitting in a call is not being away (spec T2).
-private struct IdleAppsSheet: View {
+struct IdleAppsSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var problem: String?

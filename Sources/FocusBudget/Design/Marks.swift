@@ -36,6 +36,23 @@ extension GraphicsContext {
         stroke(path, with: .color(FB.Ink.ink), lineWidth: 1)
     }
 
+    /// Bought day strip textures, printed faintly into solid ink only, so every category keeps its own fill.
+    /// Never slanted: slanted lines mean distracting.
+    func ribbonTexture(_ id: String?, in path: Path) {
+        guard let id else { return }
+        var c = self
+        c.clip(to: path)
+        let r = path.boundingRect.insetBy(dx: 2, dy: 2), paper = GraphicsContext.Shading.color(FB.Ink.paper.opacity(0.3))
+        // Anchored to the canvas, so neighbouring pieces share one pattern.
+        for (row, y) in stride(from: r.minY + 3, to: r.maxY, by: 6).enumerated() {
+            if id == "ribbon-lines" { c.fill(Path(CGRect(x: r.minX, y: y, width: r.width, height: 1)), with: paper); continue }
+            let shift = row % 2 == 0 ? 0.0 : id == "ribbon-weave" ? 5 : 3, step = id == "ribbon-weave" ? 10.0 : 6
+            for x in stride(from: (r.minX / step).rounded(.down) * step + shift, to: r.maxX, by: step) {
+                c.fill(id == "ribbon-weave" ? Path(CGRect(x: x, y: y, width: 6, height: 1)) : Path(ellipseIn: CGRect(x: x, y: y, width: 1.6, height: 1.6)), with: paper)
+            }
+        }
+    }
+
     /// 2 pt line with a 7 pt round head. Marks "now" or "used so far".
     func needle(x: CGFloat, top: CGFloat, height: CGFloat, color: Color) {
         fill(Path(CGRect(x: x - 1, y: top, width: 2, height: height)), with: .color(color))
@@ -202,6 +219,7 @@ struct BudgetTape: View {
 struct DayStrip: View {
     @Environment(\.live) private var live
     @Environment(\.room) private var room
+    @Environment(AppModel.self) private var model
     let segments: [RibbonSegment]
     let start: Date
     let end: Date
@@ -228,6 +246,7 @@ struct DayStrip: View {
 
     var body: some View {
         let span = max(1, end.timeIntervalSince(start))
+        let texture = model.playfulOn ? model.equippedItem(slot: "ribbon")?.id : nil
         GeometryReader { g in
             Canvas { ctx, size in
                 func x(_ d: Date) -> CGFloat { size.width * d.timeIntervalSince(start) / span }
@@ -244,7 +263,9 @@ struct DayStrip: View {
                 }
                 for s in drawn(width: size.width) {
                     let a = x(s.start) + 1, w = max(1.5, x(s.end) - x(s.start) - 2)
-                    ctx.fillCategory(Path(roundedRect: CGRect(x: a, y: 8, width: w, height: height), cornerRadius: min(3, w / 2)), s.category)
+                    let piece = Path(roundedRect: CGRect(x: a, y: 8, width: w, height: height), cornerRadius: min(3, w / 2))
+                    ctx.fillCategory(piece, s.category)
+                    if s.category == .productive { ctx.ribbonTexture(texture, in: piece) }
                 }
                 HourAxis.draw(ctx, width: size.width, start: start, end: end, top: height + 12, sparse: room == .narrow)
                 if let now, now >= start, now <= end { ctx.needle(x: min(size.width - 3.5, max(3.5, x(now))), top: 4, height: height + 11, color: needleIsLive ? live.mark : FB.Ink.ink) }

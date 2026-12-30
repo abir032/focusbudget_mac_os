@@ -74,6 +74,29 @@ enum SelfTest {
         let raw = (try? Data(contentsOf: store.url)) ?? Data()
         check("no titles in database", raw.range(of: Data("Design review".utf8)) == nil)
 
+        // An export keeps to the chosen days and can leave out the activities.
+        let today = model.dayKey, before = model.dayCal.key(today, offsetBy: -1), whole = model.dayCal.interval(containing: at(9, 0))
+        check("export has the chosen day", store.exportDailyCSV(days: today...today).contains(today))
+        check("export leaves out other days", !store.exportDailyCSV(days: before...before).contains(today))
+        let full = String(decoding: store.exportJSON(from: whole.start, to: whole.end, days: today...today), as: UTF8.self)
+        let short = String(decoding: store.exportJSON(from: whole.start, to: whole.end, days: today...today, includeActivities: false), as: UTF8.self)
+        check("export can leave out activities", full.contains("com.apple.dt.Xcode") && !short.contains("com.apple.dt.Xcode"))
+
+        // Headphones in a meeting, a bag in any other block.
+        model.startBlock(BlockTemplate.presets.first { $0.id == "meeting" }!, minutes: 30)
+        check("headphones in a meeting", model.inMeeting && model.wornItems.contains("headphones"))
+        model.endBlock()
+        model.startBlock(BlockTemplate.presets.first { $0.id == "gym" }!, minutes: 30)
+        check("no headphones at the gym", !model.inMeeting && model.crewAlongside == .gesture(.bag))
+        model.endBlock()
+
+        // The end of an accepted focus window is said once.
+        model.windows = [FocusWindow(start: at(11, 0), end: at(12, 0), state: .accepted)]
+        clock.current = at(12, 1); model.now = clock.current
+        model.crewMinute(); let said = model.windowEndSaidFor.count
+        model.crewMinute()
+        check("focus window end said once", said == 1 && model.windowEndSaidFor.count == 1, "\(said)")
+
         // Entitlements: a free install has no Pro until a feature is used.
         check("trial started on first Pro use", { if case .trial = model.entitlements.status { true } else { false } }())
 

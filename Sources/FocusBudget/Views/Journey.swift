@@ -18,7 +18,7 @@ struct CoinsNote: View {
 struct JourneyView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.room) private var room
-    @State private var category: ShopCategory = .outfit
+    @State var category: ShopCategory = .outfit
     @State private var chestToOpen: Store.ChestRow?
     @State private var buying: ShopItem?
 
@@ -41,8 +41,12 @@ struct JourneyView: View {
             if let b = buying { Button("Buy for \(b.price) coins") { _ = model.buy(b); buying = nil }.disabled(model.coins < b.price) }
             Button("Cancel", role: .cancel) { buying = nil }
         } message: {
-            Text(model.coins >= (buying?.price ?? 0) ? "It only changes how things look. Tracking, budgets and reminders stay the same." : "You need \((buying?.price ?? 0) - model.coins) more coins.")
+            Text(model.coins >= (buying?.price ?? 0) ? (buying?.category == .appIcon ? iconWords : "It only changes how things look. Tracking, budgets and reminders stay the same.") : "You need \((buying?.price ?? 0) - model.coins) more coins.")
         }
+    }
+
+    private var iconWords: String {
+        "The Dock shows it while the app is open." + (model.settings.displayMode == .menuBarOnly ? " Focus Budget is only in the menu bar now, so you would not see it until you show it in the Dock in Settings." : "")
     }
 
     private var left: some View {
@@ -80,10 +84,13 @@ struct JourneyView: View {
 
     private var things: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text(model.settings.crewOn ? "\(model.settings.crewLook.name)’s things" : "Things").font(.system(size: 15, weight: .semibold))
-                Spacer()
-                PillPicker(options: ShopCategory.allCases, selection: $category) { $0 == .outfit ? "To wear" : $0 == .backdrop ? "Light" : "Tapes" }
+            let title = Text(model.settings.crewOn ? "\(model.settings.crewLook.name)’s things" : "Things").font(.system(size: 15, weight: .semibold)).fixedSize()
+            let kinds = PillPicker(options: ShopCategory.allCases, selection: $category) { c in
+                switch c { case .outfit: "To wear"; case .backdrop: "Light"; case .capsuleSkin: "Tapes"; case .ribbonTexture: "Day"; case .appIcon: "Icon" }
+            }.fixedSize()
+            ViewThatFits(in: .horizontal) {
+                HStack { title; Spacer(minLength: 20); kinds }
+                VStack(alignment: .leading, spacing: 10) { title; kinds }
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: room == .medium ? 3 : 4), spacing: 20) {
                 ForEach(Shop.items.filter { $0.category == category }) { tile($0) }
@@ -144,6 +151,13 @@ struct ItemArt: View {
             }
         case .backdrop:
             StillScene(mood: item.id == "dusk" ? .dusk : item.id == "night-sky" ? .night : .day).clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        case .appIcon:
+            if let i = DockIcon.image(item.id, side: 128) { Image(decorative: i, scale: 2).resizable() }
+        case .ribbonTexture:
+            Canvas { ctx, size in
+                let p = Path(roundedRect: CGRect(x: 1, y: size.height / 2 - 15, width: size.width - 2, height: 30), cornerRadius: 3)
+                ctx.fill(p, with: .color(FB.Ink.ink)); ctx.ribbonTexture(item.id, in: p)
+            }
         case .capsuleSkin:
             Canvas { ctx, size in
                 let r = CGRect(x: 1, y: size.height / 2 - 7, width: size.width - 2, height: 14), paper = FB.Ink.paper.opacity(0.6)

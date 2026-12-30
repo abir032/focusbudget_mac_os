@@ -258,6 +258,7 @@ final class AppModel {
             refreshPlan()
         }
         if old.playfulEnabled != new.playfulEnabled && new.playfulEnabled { startPlayful() }
+        showDockIcon()
         recompute()
         updateMenuBar()
     }

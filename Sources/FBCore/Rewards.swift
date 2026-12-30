@@ -225,7 +225,7 @@ public enum QuestLogic {
 // MARK: - Shop and badges (G5, G9)
 
 public enum ShopCategory: String, CaseIterable, Sendable, Identifiable {
-    case outfit = "Outfits", backdrop = "Backdrops", capsuleSkin = "Capsule skins"
+    case outfit = "Outfits", backdrop = "Backdrops", capsuleSkin = "Capsule skins", ribbonTexture = "Day strip textures", appIcon = "App icons"
     public var id: String { rawValue }
 }
 
@@ -258,7 +258,14 @@ public enum Shop {
         .init("night-sky", "Night sky backdrop", .backdrop, 480, slot: "backdrop"),
         .init("stitched", "Stitched capsule", .capsuleSkin, 600, slot: "capsule"),
         .init("dotted", "Dotted capsule", .capsuleSkin, 700, slot: "capsule"),
-        .init("ribbed", "Ribbed capsule", .capsuleSkin, 800, slot: "capsule")
+        .init("ribbed", "Ribbed capsule", .capsuleSkin, 800, slot: "capsule"),
+        .init("ribbon-dots", "Speckled", .ribbonTexture, 600, slot: "ribbon"),
+        .init("ribbon-lines", "Pinstripe", .ribbonTexture, 700, slot: "ribbon"),
+        .init("ribbon-weave", "Woven", .ribbonTexture, 800, slot: "ribbon"),
+        .init("icon-paper", "Paper icon", .appIcon, 600, slot: "icon"),
+        .init("icon-dawn", "Dawn icon", .appIcon, 700, slot: "icon"),
+        .init("icon-dusk", "Dusk icon", .appIcon, 700, slot: "icon"),
+        .init("icon-night", "Night icon", .appIcon, 800, slot: "icon")
     ]
 
     public static func item(_ id: String) -> ShopItem? { items.first { $0.id == id } }

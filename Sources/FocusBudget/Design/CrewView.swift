@@ -99,6 +99,7 @@ class CrewNSView: NSView {
     }
     /// What it does now: after its last play it only stands and blinks.
     private var current: CrewAct { playSeconds.map { CACurrentMediaTime() - started > $0 } == true ? .gesture(.stand) : act }
+    var hasPlayedOut: Bool { current != act }
     func playAgain() { if current != act { started = CACurrentMediaTime(); wake() } }
 
     /// The pendulum and the landing, with the prototype's springs.
