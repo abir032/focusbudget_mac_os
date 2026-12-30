@@ -91,7 +91,7 @@ struct DashboardView: View {
             case .apps: SearchPill(text: $search)
             case .plan: PlanAccessNote()
             case .blocks: NewBlockButton()
-            case .journey: CoinsNote()
+            case .journey: if model.playfulOn { CoinsNote() }
             default: EmptyView()
             }
         }
@@ -110,7 +110,7 @@ struct DashboardView: View {
         case .month: MonthView(date: date, onOpenDay: { d in date = d; model.dashboardSection = .today })
         case .apps: AppsView(search: search)
         case .blocks: BlocksView()
-        case .journey: JourneyView()
+        case .journey: if model.playfulOn { JourneyView() } else { JourneyOffer() }
         case .settings: SettingsView()
         }
     }
@@ -191,7 +191,7 @@ private struct Sidebar: View {
             Color.clear.frame(height: 14)
             row(.apps, badge: model.newAppKeys.count)
             row(.blocks)
-            if model.playfulOn { row(.journey) }
+            row(.journey)
             Spacer(minLength: 8)
             TrialFooter()
             row(.settings)

@@ -220,6 +220,27 @@ struct JourneyScene: View {
     }
 }
 
+/// The Journey's place while it is off: what it is, and the way to turn it on.
+struct JourneyOffer: View {
+    @Environment(AppModel.self) private var model
+    @State private var pro = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                JourneyScene().frame(height: 230).padding(.bottom, 16)
+                Text("Walk the Journey").font(.system(size: 22, weight: .semibold))
+                Text("Focused work moves \(model.settings.crewOn ? model.settings.crewLook.name : "you") along the path and earns coins. Only real work and breaks count, and coins only change how things look.\(model.isPro ? "" : " This is part of Pro.")")
+                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 460, alignment: .leading)
+                Button(model.isPro ? "Start walking" : model.entitlements.status == .free ? "Try Pro free for 14 days" : "Unlock Pro") { pro = !model.turnOnJourney() }
+                    .buttonStyle(.ink).padding(.top, 8)
+            }
+            .padding(.horizontal, 32).padding(.top, 22).padding(.bottom, 28).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .sheet(isPresented: $pro) { ProSheet(feature: .playfulLayer) }
+    }
+}
+
 /// Hours to the next region. Text and progress stay off the picture.
 private struct RegionProgress: View {
     @Environment(\.room) private var room

@@ -53,6 +53,8 @@ Newest first. Version numbers follow the design package.
 - Fixed: a character that was called while it was fading away could disappear again.
 - Fixed: Calendar and Reminders looked switched on in Settings when macOS no longer allowed them. Plan now has an Allow button when macOS can still ask.
 - Settings, General: save one of four matching wallpapers. The app never changes the wallpaper itself.
+- Settings, Crew: a slider sets the character's size, from 64 to 200 points. It changes on the desktop while you drag. Small, Medium and Large stay in its right-click menu.
+- Journey is always in the sidebar. While it is off, the page says what it is and turns it on. Before, the only way in was a switch in Settings, Crew.
 - You can play with the character inside the app too: click it, stroke its hair, pick it up, shake it and drop it. Beside the pier it falls into the water and climbs out again.
 - Carried, it swings from its hand. Let go, it flies on a little, falls with its arms up and bends its knees once.
 - On the desktop it sits on window edges, remembers the last spot you gave it, and hops off the app's own charts.

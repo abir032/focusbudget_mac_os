@@ -133,7 +133,9 @@ enum Snapshotter {
         func words() -> String { NSApp.windows.filter { $0 is NSPanel && $0.isVisible && $0.alphaValue > 0 && $0 !== p && $0 !== w && $0.contentView is NSView && $0.frame.width < 330 }.map { "a tag \(Int($0.frame.width)) x \(Int($0.frame.height))" }.joined(separator: ", ") }
         func report(_ step: String) { let r = d.convert(d.figureRect, to: nil), o = p.convertPoint(toScreen: r.origin); print("desktop \(step): feet at \(Int(o.x + r.width / 2)), \(Int(o.y + r.height * (1 - CrewArt.floor / CrewArt.frame.height))), \(d.act), sits: \(d.seated), \(words())"); photo(d, "desk-\(step)") }
         print("floor \(Int(area.minY)), window edge \(Int(board.frame.maxY)), window from \(Int(board.frame.minX)) to \(Int(board.frame.maxX))")
-        report("start")
+        /// Its feet must stay where they are, on every size.
+        func resize(_ step: String) async { for n in [64, 200, 128] { model.update { $0.crewSize = n }; await run(d, 0.3); report("\(step)-\(n)") } }
+        report("start"); await resize("standing")
         d.poked(); await run(d, 0.6); report("click")
         func drop(_ step: String, _ to: NSPoint, _ v: CGVector = .zero, shaking: Bool = false, wait: Double = 1.4) async {
             guard d.lifted() else { print("desktop \(step): could not be lifted"); return }
@@ -142,7 +144,7 @@ enum Snapshotter {
             report(step + "-held"); d.dropped(v); await run(d, wait); report(step)
         }
         await drop("window", NSPoint(x: board.frame.midX, y: board.frame.maxY + 160))
-        await run(d, 2.2); model.crew?.refresh(); await run(d, 0.4); report("sitting")
+        await run(d, 2.2); model.crew?.refresh(); await run(d, 0.4); report("sitting"); await resize("sitting")
         await drop("chart", NSPoint(x: board.frame.midX, y: board.frame.midY + 100), wait: 0.6); await run(d, 2.2); report("after-chart")
         await drop("floor", NSPoint(x: area.minX + area.width * 0.12, y: area.minY + 220))
         await drop("home", NSPoint(x: area.minX + area.width * 0.12, y: area.minY + 220))
@@ -305,6 +307,7 @@ enum Snapshotter {
         shot("feelings", 1200, 430, LazyVGrid(columns: Array(repeating: GridItem(.fixed(165)), count: 7)) {
             ForEach(Array(CrewFeeling.allCases.enumerated()), id: \.offset) { i, f in VStack(spacing: 0) { CrewView(act: .feeling(f), look: CrewMember.allCases[i % 4].look, still: true).frame(width: 165, height: 185); Text(f.words) } }
         }.background(Color(hex: 0x9FB0A8)))
+        shot("journey-off", 836, 700, JourneyOffer().background(FB.Ink.paper))
         shot("make-character", 880, 640, MakeCharacterView {})
         shot("pro", 440, 600, ProSheet())
         for c in [ShopCategory.ribbonTexture, .appIcon] { shot("shop-\(c)", 836, 760, JourneyView(category: c)) }
@@ -318,6 +321,7 @@ enum Snapshotter {
             for i in Shop.items where i.category == .appIcon { if let p = DockIcon.image(i.id, side: 512, margin: 0.098) { try? NSBitmapImageRep(cgImage: p).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/shopicon-\(i.id).png")) } }
         }
         for t in SettingsTab.allCases { shots.append(Shot(name: "settings-\(t.rawValue)", size: CGSize(width: 780, height: 720), view: AnyView(SettingsView(ownWindow: true).environment(model).themed(model).onAppear { model.settingsTab = t }), titled: true)) }
+        shots.append(Shot(name: "settings-crew-large", size: CGSize(width: 780, height: 720), view: AnyView(SettingsView(ownWindow: true).environment(model).themed(model).onAppear { model.settingsTab = .crew; model.update { $0.crewSize = AppSettings.crewSizes.upperBound } }), titled: true))
         for p in 0..<9 { shot("onboarding-\(p + 1)", 720, 630, OnboardingView(startPage: p)) }
         shots.append(Shot(name: "break", size: CGSize(width: 400, height: 600), view: AnyView(BreakView().environment(model).themed(model).onAppear { model.breakSession = BreakSession(.stretch, wheelchair: false) })))
 

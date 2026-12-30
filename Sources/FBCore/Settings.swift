@@ -199,7 +199,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var crewOn = false
     public var crewLook = CrewMember.mina.look
     public var crewRange: CrewRange = .errands
+    /// Height of the character on the desktop, in points.
     public var crewSize = 96
+    public static let crewSizes = 64...200
     public var crewOverFullScreen = false
     public var commandLetter = "C"                           // with Control and Option (spec CH15)
     public var temperament: Temperament = .calm

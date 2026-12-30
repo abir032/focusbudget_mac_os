@@ -9,6 +9,15 @@ struct ChestResult { var item: ShopItem?; var coins: Int }
 extension AppModel {
     var wallet: Int { coins }
     var journeyPosition: JourneyPosition { JourneyLogic.position(totalHours: journeyHours) }
+    /// Starts the free trial if there is one left. False when Pro has to be bought first.
+    func turnOnJourney() -> Bool {
+        if !isPro {
+            guard entitlements.status == .free else { return false }
+            startTrial()
+        }
+        if settings.playfulEnabled { startPlayful() } else { update { $0.playfulEnabled = true } }
+        return true
+    }
     func startPlayful() {
         guard playfulOn else { return }
         loadRewards()

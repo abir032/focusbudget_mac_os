@@ -177,9 +177,10 @@ struct InkSlider: View {
     let range: ClosedRange<Int>
     var step = 5
     let label: String
+    var unit = "minutes"
     var body: some View {
         GeometryReader { g in
-            let w = g.size.width - 18, x = w * CGFloat(min(value, range.upperBound) - range.lowerBound) / CGFloat(range.upperBound - range.lowerBound)
+            let w = g.size.width - 18, x = w * CGFloat(min(range.upperBound, max(range.lowerBound, value)) - range.lowerBound) / CGFloat(range.upperBound - range.lowerBound)
             ZStack(alignment: .leading) {
                 Capsule().fill(FB.Ink.tape).frame(height: 5)
                 Capsule().fill(FB.Ink.ink).frame(width: x + 9, height: 5)
@@ -189,7 +190,7 @@ struct InkSlider: View {
             .gesture(DragGesture(minimumDistance: 0).onChanged { set(Double(range.lowerBound) + Double(($0.location.x - 9) / w) * Double(range.upperBound - range.lowerBound)) })
         }
         .frame(width: 210, height: 24)
-        .accessibilityElement().accessibilityLabel(label).accessibilityValue("\(value) minutes")
+        .accessibilityElement().accessibilityLabel(label).accessibilityValue("\(value) \(unit)")
         .accessibilityAdjustableAction { set(Double(value + ($0 == .increment ? step : -step))) }
     }
     private func set(_ v: Double) { value = min(range.upperBound, max(range.lowerBound, Int((v / Double(step)).rounded()) * step)) }
@@ -407,9 +408,9 @@ private struct CrewTab: View {
         VStack(spacing: 0) {
             HStack(alignment: .bottom, spacing: 26) {
                 ForEach(CrewMember.allCases) { m in
-                    let on = s.crewOn && s.crewLook.member == m, size: CGFloat = on ? 150 : 128
+                    let on = s.crewOn && s.crewLook.member == m, size: CGFloat = on ? CGFloat(s.crewSize) : 128
                     Button { model.chooseCrew(m) } label: {
-                        CrewView(act: .gesture(on ? .wave : .stand), look: on ? nil : m.look, still: !on).frame(width: size, height: size).frame(width: 74).opacity(on ? 1 : 0.55)
+                        CrewView(act: .gesture(on ? .wave : .stand), look: on ? nil : m.look, still: !on).frame(width: size, height: size).frame(width: max(74, size * 0.55)).opacity(on ? 1 : 0.55)
                     }
                     .buttonStyle(.plain).accessibilityLabel(m.name).accessibilityAddTraits(on ? .isSelected : [])
                 }
@@ -423,6 +424,8 @@ private struct CrewTab: View {
                 .padding(.bottom, 14)
                 Spacer(minLength: 0)
             }
+            // As tall as the largest size, so the slider below stays under the pointer.
+            .frame(height: CGFloat(AppSettings.crewSizes.upperBound), alignment: .bottom)
             Rectangle().fill(FB.Ink.ink).frame(height: 1.6)
         }
         .sheet(isPresented: $making) { MakeCharacterView { making = false } }
@@ -436,7 +439,10 @@ private struct CrewTab: View {
             } else {
                 SegmentRow(title: "Comes out", options: [(CrewRange.errands, "Only for reminders"), (.off, "Never")], value: model.binding(\.crewRange))
             }
-            SegmentRow(title: "Size", options: [(72, "Small"), (96, "Medium"), (128, "Large")], value: model.binding(\.crewSize))
+            SettingsRow(title: "Size", detail: "\(s.crewLook.name) is shown above at this size") {
+                InkSlider(value: model.binding(\.crewSize), range: AppSettings.crewSizes, step: 4, label: "Size", unit: "points")
+                Text("\(s.crewSize) pt").fontWeight(.semibold).monospacedDigit().frame(width: 64, alignment: .trailing)
+            }
             SegmentRow(title: "Temperament", detail: model.isPro ? nil : "Part of Pro", options: Temperament.allCases.map { ($0, $0.label) }, value: proOnly(\.temperament) { $0 != .calm })
         }
         .disabled(!s.crewOn).opacity(s.crewOn ? 1 : 0.5)
@@ -451,9 +457,7 @@ private struct CrewTab: View {
         SettingsGroup(title: "Coins and the Journey") {
             SwitchRow(title: "Earn coins and walk the Journey", detail: "Only real work and breaks count. Coins only change how things look. Part of Pro",
                       on: Binding(get: { model.playfulOn }, set: { on in
-                          if on && !model.isPro && model.entitlements.status != .free { pro = true; return }
-                          if on { model.startTrial() }
-                          model.update { $0.playfulEnabled = on }
+                          if on { pro = !model.turnOnJourney() } else { model.update { $0.playfulEnabled = false } }
                       }))
             if model.playfulOn {
                 SwitchRow(title: "Tell me when a chest is ready", on: model.binding(\.rewardNotifications))

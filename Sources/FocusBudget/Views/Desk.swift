@@ -238,7 +238,16 @@ final class CrewController: NSObject, CrewPresenter {
         c.worn = model.wornItems
         c.speed = model.settings.temperament.speed
         c.strap = NSColor(LiveColour(model.settings.liveColour).mark)
-        if let f = figure, !c.gliding, !roomy, abs(f.frame.width - size) > 1 { c.headroom = headroom; f.setFrame(NSRect(origin: f.frame.origin, size: NSSize(width: size, height: size + headroom)), display: true) }
+        if let f = figure, !c.gliding, !roomy, abs(f.frame.width - size) > 1 {
+            // It grows and shrinks from where it stands or sits.
+            let smaller = f.frame.width - size, below = (sole + (c.seated ? seat : 0)) / size
+            together {
+                c.headroom = headroom
+                f.setFrame(NSRect(x: f.frame.minX + smaller / 2, y: f.frame.minY + smaller * below, width: size, height: size + headroom), display: true)
+                // Frames are rounded to whole pixels. Without this it would sink a little with every step of the slider.
+                if perchedOn == nil, tucked == 0, onSurface { put(origin(x: at.x + size / 2, y: surface(under: at, DeskSurfaces.windows()).y)) }
+            }
+        }
     }
 
     private func bringFigure(at p: NSPoint) {

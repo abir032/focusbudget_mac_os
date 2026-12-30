@@ -264,6 +264,7 @@ final class AppModel {
             crew?.refresh()
             if new.crewOn, new.crewRange.staysOnScreen, !old.crewOn || !old.crewRange.staysOnScreen { crew?.greet() }
         }
+        if new.onboardingDone, old.crewSize != new.crewSize { crew?.refresh() }
         if old.role != new.role { recompute() }
         if old.calendarEnabled != new.calendarEnabled || old.remindersEnabled != new.remindersEnabled
             || old.calendarIDs != new.calendarIDs || old.listIDs != new.listIDs
