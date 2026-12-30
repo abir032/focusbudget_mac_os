@@ -28,15 +28,9 @@ struct ScenePicture {
     /// Height of the far shore in the art, as a fraction from the top.
     static let waterline: CGFloat = 0.625
 
-    /// Works in the app bundle (Contents/Resources/Scenes) and for a bare `swift run` binary.
     static func art(_ mood: SceneMood) -> CGImage? {
-        let name = "Scenes/islands-\(mood.rawValue).webp"
-        let beside = Bundle.main.bundleURL.appendingPathComponent("FocusBudget_FocusBudget.bundle")
-        let places = [Bundle.main.resourceURL, beside, beside.appendingPathComponent("Contents/Resources")].compactMap { $0?.appendingPathComponent(name) }
-        for url in places {
-            if let src = CGImageSourceCreateWithURL(url as CFURL, nil), let img = CGImageSourceCreateImageAtIndex(src, 0, nil) { return img }
-        }
-        return nil
+        guard let url = AppResource.url("Scenes/islands-\(mood.rawValue).webp"), let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(src, 0, nil)
     }
 }
 
