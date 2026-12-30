@@ -518,7 +518,10 @@ public final class Store: @unchecked Sendable {
 
     public func exportJSON(from: Date, to: Date, days: ClosedRange<String>? = nil, includeActivities: Bool = true) -> Data {
         struct Export: Codable { var summaries: [DaySummary]; var activities: [TimeSlice] }
-        let e = Export(summaries: allSummaries().filter { days?.contains($0.dayKey) ?? true }, activities: includeActivities ? slices(from: from, to: to) : [])
+        var summaries = allSummaries().filter { days?.contains($0.dayKey) ?? true }
+        // The top list names apps and sites, so it goes with the activities.
+        if !includeActivities { for i in summaries.indices { summaries[i].topItems = [] } }
+        let e = Export(summaries: summaries, activities: includeActivities ? slices(from: from, to: to) : [])
         return (try? JSONEncoder.fb.encode(e)) ?? Data()
     }
 }
