@@ -36,6 +36,13 @@ Newest first. Version numbers follow the design package.
 ### Fixed
 
 - The main window fits its width: three layouts for 1100 points and up, 900 to 1099, and down to 780, the new smallest width. Before, a smaller window cut off both sides.
+- You can play with the character inside the app too: click it, stroke its hair, pick it up, shake it and drop it. Beside the pier it falls into the water and climbs out again.
+- Carried, it swings from its hand. Let go, it flies on a little, falls with its arms up and bends its knees once.
+- On the desktop it sits on window edges, remembers the last spot you gave it, and hops off the app's own charts.
+- A click on the desktop character offers Start block, Pause and Open. A right click adds the next place, where it can go and its size.
+- Return and the arrow keys work on the character inside the app when full keyboard access is on.
+- An export that takes longer than 0.8 seconds shows on the character: working, waiting, done or failed.
+- The desktop character leaves while one inside the app is in front, and its hat is no longer cut off.
 - The water in the scene is moved by Core Animation instead of being drawn again for every frame.
 - The character leans in a gust of wind and looks at a fish that jumps. Fish also jump where you choose a character, and the popover has wind, birds and fish while paused or in a block.
 - The character and the scene in the guided break move while another app is in front.

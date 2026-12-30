@@ -34,4 +34,5 @@ A macOS 26 menu-bar app (Swift package, SwiftUI and AppKit, no third-party code)
 
 ## Known issues
 
-- The open menu bar window uses 10 to 18% of one core. See `docs/plans/0.11-living-place.md`.
+- The bin does not count as a place to drop the character: finding it needs the Accessibility permission, which the app does not ask for.
+- The desktop character cannot be reached with the keyboard, only through VoiceOver. A key window there would take over what the user is typing.

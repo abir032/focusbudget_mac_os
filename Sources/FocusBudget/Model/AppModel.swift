@@ -37,6 +37,9 @@ final class AppModel {
     @ObservationIgnored let blockKey = GlobalHotKey()
     @ObservationIgnored var wasInWorkHours: Bool?
     @ObservationIgnored var crew: CrewPresenter?
+    @ObservationIgnored var mood = MoodEngine()
+    @ObservationIgnored var moodAt = 0.0
+    var job: JobStage?
     @ObservationIgnored var director = CrewDirector()
     @ObservationIgnored var breakSaidAt: Date?
     @ObservationIgnored var usedUpSaidKey = ""

@@ -476,10 +476,14 @@ private struct PrivacyTab: View {
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true
         panel.prompt = "Export here"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            try model.exportFolderCSV(to: url, from: .distantPast, to: .distantFuture, includeActivities: true)
-            exportDone = "Exported to \(url.lastPathComponent)."
-        } catch { exportDone = "Export failed: \(error.localizedDescription)" }
+        let store = model.store
+        exportDone = "Exporting…"
+        Task {
+            do {
+                try await model.runJob { try AppModel.export(store, to: url, from: .distantPast, to: .distantFuture, includeActivities: true) }
+                exportDone = "Exported to \(url.lastPathComponent)."
+            } catch { exportDone = "Export failed: \(error.localizedDescription) Nothing is lost." }
+        }
     }
 }
 

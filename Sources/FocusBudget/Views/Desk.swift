@@ -39,6 +39,8 @@ struct PaperTag: View {
     var message: CrewMessage?
     var line: String?
     var pointsLeft: Bool
+    /// Things to do when it has nothing to say itself.
+    var choices: [(title: String, act: () -> Void)] = []
     var answer: (CrewAnswer) -> Void = { _ in }
 
     var body: some View {
@@ -52,6 +54,10 @@ struct PaperTag: View {
                     }
                 }
                 .font(.system(size: 12, weight: .medium)).fixedSize().padding(.top, 9)
+            }
+            if !choices.isEmpty {
+                HStack(spacing: 13) { ForEach(choices.indices, id: \.self) { i in Button(choices[i].title) { choices[i].act() }.buttonStyle(.plain).underline().frame(height: 24).contentShape(Rectangle()) } }
+                    .font(.system(size: 12, weight: .medium)).fixedSize().padding(.top, 5)
             }
         }
         .font(.system(size: 13, weight: .medium)).foregroundStyle(FB.Ink.ink)
@@ -140,6 +146,7 @@ final class CrewController: NSObject, CrewPresenter {
     private var figure: NSPanel?
     private var crew: CrewNSView?
     private var tag: NSPanel?
+    private var tagFrom = NSPoint.zero
     private var card: NSPanel?
     private var cardMessage: CrewMessage?
     private var breakPanel: NSPanel?
@@ -147,18 +154,23 @@ final class CrewController: NSObject, CrewPresenter {
     private var blockPanel: NSPanel?
     private var errand: Task<Void, Never>?
     private var chat: Task<Void, Never>?
-    private var mood = MoodEngine()
-    private var moodAt = CACurrentMediaTime()
     /// The window it stands on, and where on it. Nil means the bottom of the screen.
     private var perchedOn: (id: CGWindowID, dx: CGFloat)?
     private var carrying = false
+    private var carriedSince = 0.0, saidCarry = false
+    /// While it is carried or in the air its window is larger, so that it can swing.
+    private var roomy = false
     private var showing: CrewMessage?
     private var nextStroll = Date.distantPast
 
+    /// Demo runs keep off the desktop, except for `--only=play`.
+    static var testing = false
     init(model: AppModel) { self.model = model }
 
     private var size: CGFloat { CGFloat(model.settings.crewSize) }
     private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    /// A hat stands taller than the figure's frame.
+    private var headroom: CGFloat { (size * 0.09).rounded(.up) }
     private var stays: Bool { [.perch, .roam].contains(model.settings.crewRange) }
     /// Soles above the panel's bottom edge.
     private var sole: CGFloat { size * (1 - CrewArt.floor / CrewArt.frame.height) }
@@ -191,7 +203,7 @@ final class CrewController: NSObject, CrewPresenter {
         c.worn = model.wornItems
         c.speed = model.settings.temperament.speed
         c.strap = NSColor(LiveColour(model.settings.liveColour).mark)
-        if let f = figure, !c.gliding, abs(f.frame.width - size) > 1 { f.setFrame(NSRect(origin: f.frame.origin, size: NSSize(width: size, height: size)), display: true) }
+        if let f = figure, !c.gliding, !roomy, abs(f.frame.width - size) > 1 { c.headroom = headroom; f.setFrame(NSRect(origin: f.frame.origin, size: NSSize(width: size, height: size + headroom)), display: true) }
     }
 
     private func bringFigure(at p: NSPoint) {
@@ -199,11 +211,13 @@ final class CrewController: NSObject, CrewPresenter {
             let v = DeskCrewView(frame: .zero)
             v.owner = self
             crew = v
-            figure = panel(v, size: NSSize(width: size, height: size))
+            v.headroom = headroom
+            figure = panel(v, size: NSSize(width: size, height: size + headroom))
             figure?.setAccessibilityLabel("\(model.settings.crewLook.name), Focus Budget")
         }
         dress()
         guard let f = figure else { return }
+        makeRoom(false); crew?.seated = false; crew?.held = false; crew?.airborne = false
         f.setFrameOrigin(p)
         if !f.isVisible || f.alphaValue < 1 { fade(f, in: true) }
         crew?.wake()
@@ -232,8 +246,8 @@ final class CrewController: NSObject, CrewPresenter {
     }
 
     /// The highest surface under a point that nothing covers.
-    private func surface(under p: NSPoint) -> (y: CGFloat, on: (id: CGWindowID, dx: CGFloat)?) {
-        let list = DeskSurfaces.windows(), feet = p.y + sole + 2, x = p.x + size / 2
+    private func surface(under p: NSPoint, _ list: [DeskSurfaces.Surface]) -> (y: CGFloat, on: (id: CGWindowID, dx: CGFloat)?) {
+        let feet = p.y + sole + 2, x = p.x + size / 2
         var best: (CGFloat, (CGWindowID, CGFloat)?) = (screen.visibleFrame.minY, nil)
         for (i, w) in list.enumerated() where x > w.frame.minX && x < w.frame.maxX && w.frame.maxY <= feet && w.frame.maxY > best.0 {
             if !list[..<i].contains(where: { $0.frame.contains(NSPoint(x: x, y: w.frame.maxY + 1)) }) { best = (w.frame.maxY, (w.id, x - w.frame.minX)) }
@@ -241,12 +255,47 @@ final class CrewController: NSObject, CrewPresenter {
         return best
     }
 
+    /// The figure's own square, wherever its window is.
+    private var at: NSPoint {
+        guard let f = figure?.frame else { return .zero }
+        return roomy ? NSPoint(x: f.minX + size * 0.6, y: f.minY + size * 0.42) : NSPoint(x: f.minX + (crew?.glideX ?? 0), y: f.minY)
+    }
+    private func put(_ o: NSPoint) { figure?.setFrameOrigin(roomy ? NSPoint(x: o.x - size * 0.6, y: o.y - size * 0.42) : o) }
+    private func makeRoom(_ on: Bool) {
+        guard on != roomy, let f = figure, let c = crew else { return }
+        let o = at
+        together {
+            roomy = on
+            if on {
+                f.setFrame(NSRect(x: o.x - size * 0.6, y: o.y - size * 0.42, width: size * 2.2, height: size * 1.55), display: false)
+                c.place = CGRect(x: size * 0.6, y: size * 0.13, width: size, height: size)
+            } else {
+                f.setFrame(NSRect(x: o.x, y: o.y, width: size, height: size + headroom), display: false)
+                c.place = nil; c.hangStraight()
+            }
+        }
+    }
+
+    // MARK: Sitting on an edge
+
+    private var seat: CGFloat { size * 38 / CrewArt.frame.height }
+    /// On a window's edge it sits when it has nothing else to do.
+    private func sitOrStand() {
+        guard let c = crew, !roomy, !carrying else { return }
+        let sits: Bool = switch c.act { case .gesture(let g): g == .stand; case .feeling(let f): f != .proud && f != .startled && f != .wince }
+        setSeated(perchedOn != nil && showing == nil && sits)
+    }
+    private func setSeated(_ on: Bool) {
+        guard let c = crew, let f = figure, c.seated != on else { return }
+        together { c.seated = on; f.setFrameOrigin(NSPoint(x: f.frame.minX, y: f.frame.minY + (on ? -seat : seat))) }
+    }
+
     // MARK: Moving
 
     /// Walks along one surface, for eight seconds at most.
     private func walk(to x: CGFloat) async {
         guard let f = figure, let c = crew, !reduceMotion else { figure?.setFrameOrigin(NSPoint(x: x, y: figure?.frame.minY ?? 0)); return }
-        settle()
+        settle(); setSeated(false)
         let from = f.frame.minX, distance = abs(x - from)
         guard distance > 4 else { return }
         let seconds = min(8, Double(distance / (size * 0.95))), ends = CACurrentMediaTime() + seconds, left = min(x, from)
@@ -268,7 +317,7 @@ final class CrewController: NSObject, CrewPresenter {
         guard let f = figure, let c = crew, c.gliding else { return }
         let x = f.frame.minX + c.glideX
         together {
-            f.setFrame(NSRect(x: x, y: f.frame.minY, width: f.frame.height, height: f.frame.height), display: false)
+            f.setFrame(NSRect(x: x, y: f.frame.minY, width: size, height: size + headroom), display: false)
             c.endGlide()
         }
     }
@@ -279,25 +328,81 @@ final class CrewController: NSObject, CrewPresenter {
         CATransaction.commit()
     }
 
-    private func fall() async {
-        guard let f = figure else { return }
-        let land = surface(under: f.frame.origin), target = land.y - sole
-        var speed = 0.0, last = CACurrentMediaTime()
-        while f.frame.minY > target, !carrying, !reduceMotion {
-            try? await Task.sleep(for: .milliseconds(16))
-            let t = CACurrentMediaTime(), dt = min(0.04, t - last); last = t
-            speed += 2300 * dt
-            f.setFrameOrigin(NSPoint(x: f.frame.minX, y: max(target, f.frame.minY - speed * dt)))
+    /// Falls to the nearest surface below, with the speed it was let go at. Returns how far, in figure heights.
+    @discardableResult
+    private func fall(_ thrown: CGVector = .zero) async -> Double {
+        guard figure != nil, let c = crew else { return 0 }
+        setSeated(false)
+        let list = DeskSurfaces.windows()
+        var o = at, vx = thrown.dx, vy = thrown.dy
+        // Let go just below an edge: it meant the edge.
+        let near = surface(under: NSPoint(x: o.x, y: o.y + 30), list)
+        if near.on != nil, near.y - sole > o.y { o.y = near.y - sole }
+        let top = o.y
+        var land = surface(under: o, list)
+        if !reduceMotion {
+            makeRoom(true)
+            c.act = .feeling(.startled); c.airborne = true
+            var last = CACurrentMediaTime()
+            while !carrying, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(16))
+                let t = CACurrentMediaTime(), dt = min(0.04, t - last); last = t
+                vy -= CrewPlay.gravity * size * dt
+                let edge = screen.visibleFrame
+                var next = NSPoint(x: o.x + vx * dt, y: o.y + vy * dt)
+                if next.x + size / 2 < edge.minX + size * 0.2 || next.x + size / 2 > edge.maxX - size * 0.2 {
+                    next.x = min(edge.maxX - size * 0.7, max(edge.minX - size * 0.3, next.x)); vx *= -0.4
+                }
+                land = surface(under: NSPoint(x: next.x, y: max(o.y, next.y)), list)
+                o = next
+                if vy < 0, o.y <= land.y - sole { break }
+                put(o)
+            }
         }
-        guard !carrying else { return }
-        f.setFrameOrigin(NSPoint(x: f.frame.minX, y: target))
+        guard !carrying, !Task.isCancelled else { return 0 }
+        c.airborne = false
+        put(NSPoint(x: o.x, y: land.y - sole))
+        makeRoom(false)
         perchedOn = land.on
+        c.squashOnce()
+        return (top - (land.y - sole)) / size
+    }
+
+    /// An arc to a place on a surface. `y` is the surface.
+    private func hop(toX x: CGFloat, y: CGFloat, on: (id: CGWindowID, dx: CGFloat)?) async {
+        guard let c = crew else { return }
+        setSeated(false)
+        let from = at, to = origin(x: x, y: y), began = CACurrentMediaTime()
+        if !reduceMotion {
+            makeRoom(true); c.airborne = true
+            while !carrying, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(16))
+                let q = min(1, (CACurrentMediaTime() - began) / CrewPlay.hopSeconds)
+                if q >= 1 { break }
+                put(NSPoint(x: from.x + (to.x - from.x) * q, y: from.y + (to.y - from.y) * q + CrewPlay.hopHeight(q, rise: (to.y - from.y) / size) * size))
+            }
+        }
+        guard !carrying, !Task.isCancelled else { return }
+        c.airborne = false
+        put(to); makeRoom(false)
+        perchedOn = on
+        c.squashOnce()
+    }
+
+    /// Edge and percentage of where it is now.
+    private func perch() -> CrewPerch? {
+        let x = at.x + size / 2
+        if let on = perchedOn { return DeskSurfaces.windows().first { $0.id == on.id }.map { CrewPerch(onWindow: true, share: on.dx / $0.frame.width) } }
+        let v = screen.visibleFrame
+        return CrewPerch(onWindow: false, share: (x - v.minX) / v.width)
     }
 
     // MARK: Messages
 
     func say(_ m: CrewMessage) {
         chat?.cancel(); hideTag(); errand?.cancel()
+        carrying = false; crew?.held = false; crew?.airborne = false; makeRoom(false)
+        setSeated(false)
         showing = m
         errand = Task { [weak self] in await self?.run(m) }
     }
@@ -369,46 +474,55 @@ final class CrewController: NSObject, CrewPresenter {
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
     }
 
-    private func showTag(message: CrewMessage?, line: String?) {
+    private func showTag(message: CrewMessage?, line: String?, choices: [(title: String, act: () -> Void)] = []) {
         hideTag()
         settle()
-        guard let f = figure else { return }
-        let v = screen.visibleFrame, leftSide = f.frame.maxX + 280 > v.maxX
-        let p = host(PaperTag(message: message, line: line, pointsLeft: !leftSide) { [weak self] a in if let m = message { self?.model.answer(m, a) } })
-        let y = min(v.maxY - p.frame.height, f.frame.maxY - size * 0.02 - p.frame.height + 6)
-        p.setFrameOrigin(NSPoint(x: leftSide ? f.frame.minX + size * 0.18 - p.frame.width : f.frame.maxX - size * 0.18, y: y))
+        guard figure != nil else { return }
+        let r = NSRect(origin: at, size: NSSize(width: size, height: size)), v = screen.visibleFrame, leftSide = r.maxX + 280 > v.maxX
+        let p = host(PaperTag(message: message, line: line, pointsLeft: !leftSide, choices: choices) { [weak self] a in if let m = message { self?.model.answer(m, a) } })
+        let y = min(v.maxY - p.frame.height, r.maxY - size * 0.02 - p.frame.height + 6)
+        p.setFrameOrigin(NSPoint(x: leftSide ? r.minX + size * 0.18 - p.frame.width : r.maxX - size * 0.18, y: y))
         tag = p
+        tagFrom = NSPoint(x: p.frame.minX - r.minX, y: p.frame.minY - r.minY)
         fade(p, in: true)
     }
+    /// Its words go along while it is carried.
+    private func followTag() { if let t = tag { t.setFrameOrigin(NSPoint(x: at.x + tagFrom.x, y: at.y + tagFrom.y)) } }
     private func hideTag() { if let t = tag { tag = nil; fade(t, in: false) } }
 
     // MARK: Staying on the desktop
 
     /// Called every second. Keeps to its window, and leaves when it must not be seen.
     func refresh() {
-        let t = CACurrentMediaTime()
-        mood.pass(t - moodAt); moodAt = t
+        model.passMood()
         guard showing == nil, !carrying else { return }
         let s = model.settings
-        let mayStay = s.crewOn && stays && !model.demo && s.onboardingDone && !model.crewHidden && !DeskSurfaces.fullScreenAppInFront && breakPanel == nil
+        let mayStay = s.crewOn && stays && (!model.demo || Self.testing) && s.onboardingDone && !model.crewHidden && !DeskSurfaces.fullScreenAppInFront && breakPanel == nil && !StageCrewNSView.inFront
         guard mayStay else {
             if figure?.isVisible == true { errand?.cancel(); chat?.cancel(); hideTag(); sendAway() }
             return
         }
         if figure?.isVisible != true {
             let v = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
-            bringFigure(at: origin(x: v.maxX - v.width * 0.14, y: v.minY))
+            // Back to where it was put last: an edge and a percentage.
+            let saved = model.store.value(CrewPerch.self, for: "crewPerch", table: "meta") ?? CrewPerch(onWindow: false, share: 0.86)
+            if saved.onWindow, let w = DeskSurfaces.front, w.frame.maxY + size < v.maxY {
+                bringFigure(at: origin(x: w.frame.minX + w.frame.width * saved.share, y: w.frame.maxY)); perchedOn = (w.id, w.frame.width * saved.share)
+            } else { bringFigure(at: origin(x: v.minX + v.width * (saved.onWindow ? 0.86 : saved.share), y: v.minY)) }
             nextStroll = Date().addingTimeInterval(120)
         }
         dress()
-        guard tag == nil, errand == nil || errand?.isCancelled == true || crew?.act != .gesture(.walk), let f = figure else { return }
+        guard tag == nil, !roomy, errand == nil || errand?.isCancelled == true || crew?.act != .gesture(.walk), let f = figure else { return }
         settle()
         if let on = perchedOn {
             if let w = DeskSurfaces.windows().first(where: { $0.id == on.id }), on.dx < w.frame.width, w.frame.maxY + size < screen.frame.maxY {
-                f.setFrameOrigin(origin(x: w.frame.minX + on.dx, y: w.frame.maxY))
+                let o = origin(x: w.frame.minX + on.dx, y: w.frame.maxY)
+                f.setFrameOrigin(NSPoint(x: o.x, y: o.y - (crew?.seated == true ? seat : 0)))
             } else { perchedOn = nil; errand = Task { [weak self] in await self?.fall() }; return }
         }
-        crew?.act = model.crewAlongside
+        crew?.act = model.jobAct ?? model.crewAlongside
+        sitOrStand()
+        if let line = model.jobLine { showTag(message: nil, line: line); Task { [weak self] in try? await Task.sleep(for: .seconds(2.4)); self?.hideTag() } }
         let calm = model.activeBlock == nil && !Power.saving && !reduceMotion && model.crewFacts().secondsSinceInput > 2
         if s.crewRange == .roam, model.isPro, !s.productiveMode, calm, Date() > nextStroll {
             nextStroll = Date().addingTimeInterval(.random(in: 180...420))
@@ -425,58 +539,128 @@ final class CrewController: NSObject, CrewPresenter {
 
     // MARK: Being touched (spec 5.12)
 
-    private func react(_ f: CrewFeeling, _ m: CrewVoice.Moment?, seconds: Double = 2.6) {
+    private func react(_ list: [PlayAnswer], choices: [(title: String, act: () -> Void)] = []) {
         guard showing == nil else { return }
         chat?.cancel()
-        crew?.act = .feeling(f)
-        if let m { showTag(message: nil, line: CrewVoice.line(m, model.settings.crewLook.member)) } else { hideTag() }
         chat = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(seconds))
-            guard !Task.isCancelled else { return }
-            self?.hideTag()
-            self?.crew?.act = self?.model.crewAlongside ?? .gesture(.stand)
+            for a in list {
+                guard let self, !Task.isCancelled else { return }
+                self.crew?.act = .feeling(a.feeling)
+                self.sitOrStand()
+                if let m = a.line { self.showTag(message: nil, line: CrewVoice.line(m, self.model.settings.crewLook.member), choices: choices) } else { self.hideTag() }
+                try? await Task.sleep(for: .seconds(a.seconds + (choices.isEmpty ? 0 : 2.4)))
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.quiet()
         }
     }
+    private func quiet() { hideTag(); crew?.act = model.crewAlongside; sitOrStand() }
+
+    /// A click brings its answer and the three things people want most (CH6).
     fileprivate func poked() {
-        switch mood.poke(at: CACurrentMediaTime()) {
-        case .yes: react(.curious, .yes)
-        case .again: react(.happy, .again)
-        case .cross: react(.annoyed, .cross)
-        case .ignore: react(.notAmused, .ignore, seconds: 4)
-        }
+        guard showing == nil, !roomy else { return }
+        model.passMood()
+        let a = model.mood.poked(at: CACurrentMediaTime())
+        func then(_ act: @escaping () -> Void) -> () -> Void { { [weak self] in self?.chat?.cancel(); self?.quiet(); act() } }
+        react([a], choices: a.line != .yes ? [] : [
+            ("Start block", then { [weak self] in self?.openStartBlock() }),
+            model.isPaused ? ("Resume", then { [weak self] in self?.model.resume() }) : ("Pause", then { [weak self] in self?.model.pause(minutes: 30) }),
+            ("Open", then { NotificationCenter.default.post(name: .fbOpenDashboard, object: nil) })])
     }
     fileprivate func stroked(_ dx: CGFloat) {
-        let cross = mood.annoyance > 0.3
-        if mood.stroke(dx: dx, at: CACurrentMediaTime()) { react(.content, cross ? .forgiven : .pet) }
+        guard showing == nil, !roomy else { return }
+        model.passMood()
+        let cross = model.mood.annoyance > 0.3
+        if model.mood.stroke(dx: dx, at: CACurrentMediaTime()) { react([PlayAnswer(.content, cross ? .forgiven : .pet, 2.6)]) }
     }
-    fileprivate func lifted() {
-        guard showing == nil else { return }
-        carrying = true; errand?.cancel(); chat?.cancel(); hideTag(); settle()
-        crew?.act = .gesture(.hang)
+    fileprivate func lifted() -> Bool {
+        // A reminder is never carried away.
+        guard showing == nil else { return false }
+        carrying = true; carriedSince = CACurrentMediaTime(); saidCarry = false
+        errand?.cancel(); chat?.cancel(); hideTag(); settle(); setSeated(false)
+        crew?.airborne = false
+        makeRoom(true)
+        crew?.act = .gesture(.hang); crew?.held = true
+        return true
     }
     fileprivate func carried(to p: NSPoint, dx: CGFloat) {
-        guard carrying, let f = figure else { return }
-        // The raised hand is at the cursor.
-        f.setFrameOrigin(NSPoint(x: p.x - size * 0.6, y: p.y - size * 0.93))
-        if mood.shake(dx: dx, at: CACurrentMediaTime()) { crew?.act = .feeling(.dizzy) }
-    }
-    fileprivate func dropped() {
         guard carrying else { return }
-        carrying = false
+        crew?.gripX = p.x
+        // The raised hand is at the cursor.
+        put(NSPoint(x: p.x - size * 0.6, y: p.y - size * 0.93))
+        if model.mood.shake(dx: dx, at: CACurrentMediaTime()) { crew?.act = .feeling(.dizzy); hideTag() }
+        else if !saidCarry, CACurrentMediaTime() - carriedSince > CrewPlay.carryLineAfter { saidCarry = true; showTag(message: nil, line: CrewVoice.line(.carry, model.settings.crewLook.member)) }
+        else { followTag() }
+    }
+    fileprivate func dropped(_ v: CGVector) {
+        guard carrying else { return }
+        carrying = false; crew?.held = false; hideTag()
+        errand = Task { [weak self] in await self?.land(v) }
+    }
+
+    private func land(_ v: CGVector) async {
+        let list = DeskSurfaces.windows(), feet = NSPoint(x: at.x + size / 2, y: at.y + sole)
+        // On the app's own numbers: it says so and hops to the edge above them.
+        if let w = list.first(where: { $0.frame.contains(feet) }), w.pid == ProcessInfo.processInfo.processIdentifier, feet.y < w.frame.maxY - 26, !model.mood.dizzy {
+            let a = CrewPlay.landed(on: .chart, fallen: 0, mood: &model.mood)
+            crew?.act = .feeling(a[0].feeling)
+            if let m = a[0].line { showTag(message: nil, line: CrewVoice.line(m, model.settings.crewLook.member)) }
+            try? await Task.sleep(for: .seconds(a[0].seconds))
+            guard !Task.isCancelled, !carrying else { return }
+            if w.frame.maxY + size < screen.visibleFrame.maxY { await hop(toX: feet.x, y: w.frame.maxY, on: (w.id, feet.x - w.frame.minX)) } else { await fall() }
+            guard !Task.isCancelled, !carrying else { return }
+            keepPerch(); quiet()
+            return
+        }
+        let fallen = await fall(v)
+        guard !Task.isCancelled, !carrying else { return }
+        let now = perch(), before = model.store.value(CrewPerch.self, for: "crewPerch", table: "meta")
+        let place: DropPlace = now != nil && before != nil && now!.near(before!) ? .home : perchedOn != nil ? .window : .floor
+        keepPerch()
+        react(CrewPlay.landed(on: place, fallen: fallen, mood: &model.mood))
+    }
+    private func keepPerch() { if let p = perch() { try? model.store.setValue(p, for: "crewPerch", table: "meta") } }
+
+    /// Without dragging: hops to the next surface, left to right.
+    @objc private func nextPlace() {
+        guard showing == nil, !carrying, !roomy else { return }
+        chat?.cancel(); hideTag(); settle()
+        let v = screen.visibleFrame, list = DeskSurfaces.windows()
+        var places: [(x: CGFloat, y: CGFloat, on: (id: CGWindowID, dx: CGFloat)?)] = [(v.minX + v.width * 0.86, v.minY, nil)]
+        for w in list where w.frame.maxY + size < v.maxY && w.frame.midX > v.minX && w.frame.midX < v.maxX {
+            if surface(under: origin(x: w.frame.midX, y: w.frame.maxY), list).on?.id == w.id { places.append((w.frame.midX, w.frame.maxY, (w.id, w.frame.width / 2))) }
+        }
+        let here = places.firstIndex { $0.on?.id == perchedOn?.id } ?? 0, next = places[(here + 1) % places.count]
+        errand?.cancel()
         errand = Task { [weak self] in
             guard let self else { return }
-            await self.fall()
-            guard !Task.isCancelled else { return }
-            if self.mood.landed() { self.react(.dizzy, .dizzy, seconds: 3.4) } else { self.react(.calm, self.perchedOn == nil ? .floor : .window) }
+            await self.hop(toX: next.x, y: next.y, on: next.on)
+            guard !Task.isCancelled, !self.carrying else { return }
+            self.keepPerch()
+            self.react([PlayAnswer(next.on == nil ? .calm : .happy, next.on == nil ? .floor : .window, 2)])
         }
     }
+
     fileprivate func menu() -> NSMenu {
         let m = NSMenu()
         func add(_ t: String, _ a: Selector) { m.addItem(withTitle: t, action: a, keyEquivalent: "").target = self }
+        func choices(_ t: String, _ list: [(String, Bool)], _ a: Selector) {
+            let sub = NSMenu()
+            for (i, c) in list.enumerated() { let item = sub.addItem(withTitle: c.0, action: a, keyEquivalent: ""); item.target = self; item.tag = i; item.state = c.1 ? .on : .off }
+            m.addItem(withTitle: t, action: nil, keyEquivalent: "").submenu = sub
+        }
+        add("Move to the next place", #selector(nextPlace))
         add("Stretch for two minutes", #selector(stretch))
+        m.addItem(.separator())
+        choices("Where it can go", ranges.map { ($0.label, $0 == model.settings.crewRange) }, #selector(pickRange))
+        choices("Size", Self.sizes.map { ($0.1, $0.0 == model.settings.crewSize) }, #selector(pickSize))
         add("Hide for an hour", #selector(hideHour))
         return m
     }
+    private static let sizes = [(72, "Small"), (96, "Medium"), (128, "Large")]
+    private var ranges: [CrewRange] { CrewRange.allCases.filter { $0 != .roam || model.isPro } }
+    @objc private func pickRange(_ i: NSMenuItem) { let r = ranges[i.tag]; model.update { $0.crewRange = r }; refresh() }
+    @objc private func pickSize(_ i: NSMenuItem) { let n = Self.sizes[i.tag].0; setSeated(false); model.update { $0.crewSize = n }; refresh() }
     @objc private func stretch() { model.startActivity(.stretch) }
     @objc private func hideHour() { model.hideCrewForAnHour() }
 
@@ -516,29 +700,20 @@ final class CrewController: NSObject, CrewPresenter {
     }
 }
 
-/// The figure's own view on the desktop: clicks, strokes and carrying. Only the body catches the mouse.
+/// The figure's own view on the desktop.
 @MainActor
-private final class DeskCrewView: CrewNSView {
+private final class DeskCrewView: TouchCrewView {
     weak var owner: CrewController?
-    private var pressed: NSPoint?
-    private var dragging = false
-
-    private var bodyRect: NSRect { let r = figureRect; return NSRect(x: r.midX - r.width * 0.17, y: r.height * 0.02, width: r.width * 0.34, height: r.height * 0.94) }
-    override func hitTest(_ p: NSPoint) -> NSView? { bodyRect.contains(convert(p, from: superview)) ? self : nil }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: bodyRect, options: [.mouseMoved, .activeAlways], owner: self))
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("Focus Budget character")
     }
-    override func mouseMoved(with e: NSEvent) { if convert(e.locationInWindow, from: nil).y < bounds.height * 0.18 { owner?.stroked(e.deltaX) } }
-    override func mouseDown(with e: NSEvent) { pressed = NSEvent.mouseLocation; dragging = false }
-    override func mouseDragged(with e: NSEvent) {
-        guard let from = pressed else { return }
-        let p = NSEvent.mouseLocation
-        if !dragging, hypot(p.x - from.x, p.y - from.y) > 5 { dragging = true; owner?.lifted() }
-        if dragging { owner?.carried(to: p, dx: e.deltaX) }
-    }
-    override func mouseUp(with e: NSEvent) { if dragging { owner?.dropped() } else if pressed != nil { owner?.poked() }; pressed = nil; dragging = false }
+    required init?(coder: NSCoder) { fatalError("not used") }
+    override func poked() { owner?.poked() }
+    override func stroked(_ dx: CGFloat) { owner?.stroked(dx) }
+    override func lifted() -> Bool { owner?.lifted() ?? false }
+    override func carried(to p: NSPoint, dx: CGFloat) { owner?.carried(to: p, dx: dx) }
+    override func dropped(_ speed: CGVector) { owner?.dropped(speed) }
+    override func accessibilityPerformPress() -> Bool { owner?.poked(); return true }
     override func menu(for e: NSEvent) -> NSMenu? { owner?.menu() }
 }

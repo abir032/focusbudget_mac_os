@@ -257,7 +257,7 @@ public struct CrewDirector: Sendable {
 
 /// What it says when it is touched (spec 5.12). Never about how the time was spent.
 public enum CrewVoice {
-    public enum Moment: String, Sendable { case hello, yes, again, cross, ignore, pet, forgiven, carry, dizzy, shake, chart, bin, window, home, floor, water, wait, sorry }
+    public enum Moment: String, Sendable { case hello, yes, again, cross, ignore, pet, forgiven, carry, dizzy, shake, chart, bin, window, home, floor, water, wait, sorry, hard, exported }
     public static func line(_ m: Moment, _ who: CrewMember) -> String {
         func p(_ mina: String, _ arif: String, _ noor: String, _ jo: String) -> String { switch who { case .mina: mina; case .arif: arif; case .noor: noor; case .jo: jo } }
         return switch m {
@@ -277,6 +277,8 @@ public enum CrewVoice {
         case .home: p("My favourite spot.", "Ah. The usual.", "My favourite spot, yes.", "There we go. My spot.")
         case .floor: p("Here is fine.", "The floor. Classic.", "Here works too.", "Here’s fine.")
         case .water: p("That was cold.", "I’m told it’s refreshing.", "Cold, cold, cold.", "Right. Very funny.")
+        case .hard: "Softer next time."
+        case .exported: p("Done. It’s all in the folder.", "Exported. All of it.", "Done! It’s all there.", "Sorted. It’s in the folder.")
         case .wait: p("Any minute now.", "Take your time, disk.", "Come on, nearly there.", "It’s thinking about it.")
         case .sorry: p("It didn’t save. Nothing is lost.", "Didn’t save. Nothing lost.", "It didn’t work, but nothing is lost.", "Didn’t save. You’ve lost nothing.")
         }

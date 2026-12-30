@@ -128,7 +128,7 @@ public struct CrewPose: Equatable, Sendable {
     /// The capsule hangs on the chest unless a hand holds it.
     public var capsuleOnChest: Bool { strap && ![.capsule, .emptyCapsule].contains(rightProp) && leftProp != .watch && !card && !stampCard }
 
-    mutating func sit() { for (j, v) in [(Joint.thigh, 0.38), (.drop, 40), (.lh, 6), (.lk, -6), (.rh, -6), (.rk, 6), (.lf, 0), (.rf, 0)] { self[j] = v } }
+    public mutating func sit() { for (j, v) in [(Joint.thigh, 0.38), (.drop, 40), (.lh, 6), (.lk, -6), (.rh, -6), (.rk, 6), (.lf, 0), (.rf, 0)] { self[j] = v } }
 }
 
 // MARK: - Gestures
@@ -326,6 +326,14 @@ public struct MoodEngine: Sendable {
         defer { dizzy = false }
         if dizzy { annoyance = min(1, annoyance + 0.5) }
         return dizzy
+    }
+    public mutating func poked(at t: Double) -> PlayAnswer {
+        switch poke(at: t) {
+        case .yes: PlayAnswer(.curious, .yes, 2.6)
+        case .again: PlayAnswer(.happy, .again, 2.6)
+        case .cross: PlayAnswer(.annoyed, .cross, 3.2)
+        case .ignore: PlayAnswer(.notAmused, .ignore, 4)
+        }
     }
     public mutating func annoy(_ amount: Double) { annoyance = min(1, annoyance + amount) }
     public mutating func soothe(_ amount: Double) { annoyance = max(0, annoyance - amount) }

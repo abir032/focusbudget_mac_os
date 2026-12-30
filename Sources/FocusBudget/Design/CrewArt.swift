@@ -537,6 +537,8 @@ extension CrewPose {
 @MainActor
 final class CrewLayers {
     let root = CALayer()
+    /// Holds the figure, and hides what is under water.
+    let clip = CALayer()
     /// Never drawn into. It only keeps track of nested transforms.
     let space = CrewLayers.bitmap(1, 1)!
     private let edges = CALayer(), inks = CALayer()
@@ -547,7 +549,7 @@ final class CrewLayers {
     private var frame = 0, count = 0, reordered = false
     private var scale: CGFloat = 0
 
-    init() { root.addSublayer(edges); root.addSublayer(inks) }
+    init() { clip.addSublayer(root); root.addSublayer(edges); root.addSublayer(inks) }
 
     private static func bitmap(_ w: Int, _ h: Int) -> CGContext? {
         CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -558,15 +560,25 @@ final class CrewLayers {
     func forget() { pictures = [:]; for s in slots.values { s.picture = "" } }
 
     /// `body` places the parts. The figure stands on the bottom edge of `place`, as in `CrewDrawing.draw`.
-    func show(in place: CGRect, backing: CGFloat, mirrored: Bool, _ body: () -> Void) {
+    /// `turn` in degrees about the raised hand, `squash` about the feet.
+    func show(in place: CGRect, backing: CGFloat, mirrored: Bool, turn: Double = 0, squash: Double = 1, _ body: () -> Void) {
         let size = place.size
         let s = min(size.width / CrewArt.frame.width, size.height / CrewArt.frame.height)
         guard s > 0 else { return }
         // Twice the pixels, so that turned pictures stay sharp.
         if abs(scale - s * backing * 2) > 0.001 { scale = s * backing * 2; forget() }
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        root.position = CGPoint(x: place.midX - (mirrored ? -1 : 1) * CrewArt.frame.width / 2 * s, y: place.maxY - CrewArt.frame.height * s)
-        root.setAffineTransform(CGAffineTransform(scaleX: mirrored ? -s : s, y: s))
+        var m = CGAffineTransform(a: mirrored ? -s : s, b: 0, c: 0, d: s, tx: place.midX - (mirrored ? -1 : 1) * CrewArt.frame.width / 2 * s, ty: place.maxY - CrewArt.frame.height * s)
+        if squash != 1 {
+            let y = place.minY + place.height * CrewArt.floor / CrewArt.frame.height
+            m = m.concatenating(CGAffineTransform(a: 1, b: 0, c: 0, d: squash, tx: 0, ty: y * (1 - squash)))
+        }
+        if turn != 0 {
+            let hand = CGPoint(x: place.minX + place.width * 0.6, y: place.minY + place.height * 0.07)
+            m = m.concatenating(CGAffineTransform(translationX: -hand.x, y: -hand.y)).concatenating(CGAffineTransform(rotationAngle: turn * .pi / 180)).concatenating(CGAffineTransform(translationX: hand.x, y: hand.y))
+        }
+        root.position = CGPoint(x: m.tx, y: m.ty)
+        root.setAffineTransform(CGAffineTransform(a: m.a, b: m.b, c: m.c, d: m.d, tx: 0, ty: 0))
         frame += 1; count = 0
         body()
         for s in slots.values where s.layer.isHidden != (s.used != frame) { s.layer.isHidden.toggle() }

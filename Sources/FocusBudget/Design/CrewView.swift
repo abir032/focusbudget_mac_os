@@ -70,8 +70,54 @@ class CrewNSView: NSView {
     /// In a window the character pauses while the app is not in front. On the desktop it does not.
     var inWindow = false
     var facingRight = false { didSet { if facingRight != oldValue { show() } } }
-    /// Extra lean and swing while it is carried.
-    var adjust: ((inout CrewPose) -> Void)?
+    /// Carried by its raised hand: it swings, and its legs swing after it.
+    var held = false { didSet { if held != oldValue { heldX = nil; heldSpeed = 0; wake() } } }
+    /// Falling or hopping.
+    var airborne = false { didSet { if airborne != oldValue { wake() } } }
+    /// On an edge with its legs over it.
+    var seated = false { didSet { if seated != oldValue { wake() } } }
+    /// Where the figure stands in this view, when that is not all of it.
+    var place: CGRect? { didSet { if place != oldValue { show() } } }
+    /// Nothing of it shows below this height.
+    var waterline: Double? { didSet { if waterline != oldValue { show() } } }
+    private var turn = 0.0, turnSpeed = 0.0, squash = 1.0, squashSpeed = 0.0
+    /// Where the hand that carries it is.
+    var gripX: Double?
+    private var heldX: Double?, heldSpeed = 0.0
+
+    /// Moves it for one frame. Returns whether it goes on.
+    func advance(_ dt: Double) -> Bool { false }
+    /// One bend of the knees after a landing.
+    func squashOnce() { if !reduceMotion { squashSpeed = -4.2; wake() } }
+    func hangStraight() { turn = 0; turnSpeed = 0; show() }
+
+    /// The pendulum and the landing, with the prototype's springs.
+    private func swing(_ dt: Double) -> Bool {
+        if held {
+            let x = gripX ?? NSEvent.mouseLocation.x, v = heldX.map { (x - $0) / max(dt, 0.001) } ?? 0
+            turnSpeed += (-turn * 46 - turnSpeed * 4.2 - (v - heldSpeed) * 0.055) * dt - v * 0.0032 * dt * 21
+            turn = max(-50, min(50, turn + turnSpeed * dt * 2.85))
+            heldX = x; heldSpeed = v
+        } else {
+            turnSpeed += (-turn * 120 - turnSpeed * 13) * dt; turn += turnSpeed * dt
+        }
+        squashSpeed += ((1 - squash) * 380 - squashSpeed * 20) * dt
+        squash = max(0.86, min(1.06, squash + squashSpeed * dt))
+        let on = held || airborne || abs(turn) > 0.2 || abs(turnSpeed) > 1 || abs(squash - 1) > 0.002 || abs(squashSpeed) > 0.02
+        if !on { turn = 0; turnSpeed = 0; squash = 1; squashSpeed = 0 }
+        return on
+    }
+    private func shape(_ p: inout CrewPose, _ t: Double) {
+        if held {
+            let dizzy = act == .feeling(.dizzy), w = sin(t * 9) * (dizzy ? 16 : 5)
+            if dizzy { let hang = CrewGesture.hang.pose(at: 0); for j in [Joint.ls, .le, .rs, .re, .lean] { p[j] = hang[j] }; p.rightHand = .fist; p.rightBehind = true; p[.sway] = 0 }
+            for (j, v) in [(Joint.lh, 4 - turn * 0.5 + w), (.rh, -4 - turn * 0.5 - w), (.lk, 10 + turn * 0.2), (.rk, -10 + turn * 0.2), (.lf, 16), (.rf, -16)] { p[j] = v }
+            p[.head] -= turn * 0.35
+        } else if airborne {
+            for (j, v) in [(Joint.ls, 128.0), (.le, 24), (.rs, -128), (.re, -24), (.lh, 16), (.rh, -16), (.lk, -24), (.rk, 24)] { p[j] = v }
+            p.leftHand = .open; p.rightHand = .open
+        } else if seated { p.sit() }
+    }
     /// The scene around it, if there is one.
     weak var stage: StageLink?
     static var pretendInFront = false
@@ -92,9 +138,13 @@ class CrewNSView: NSView {
     /// Puts the current pose on screen. Pictures that never move are drawn once instead.
     private func show() {
         guard !still, bounds.width > 0 else { layers.root.isHidden = true; needsDisplay = true; return }
-        if layers.root.superlayer == nil { layer?.addSublayer(layers.root) }
+        if layers.clip.superlayer == nil { layer?.addSublayer(layers.clip) }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        layers.clip.masksToBounds = waterline != nil
+        layers.clip.frame = CGRect(x: 0, y: 0, width: bounds.width, height: waterline ?? bounds.height)
+        CATransaction.commit()
         layers.root.isHidden = false
-        layers.show(in: figureRect, backing: window?.backingScaleFactor ?? 2, mirrored: facingRight) {
+        layers.show(in: figureRect, backing: window?.backingScaleFactor ?? 2, mirrored: facingRight, turn: turn, squash: squash) {
             CrewArt.place(in: layers, look: look, pose: now, level: shownLevel, strap: strap.cgColor, worn: worn, spin: spin)
         }
     }
@@ -116,7 +166,7 @@ class CrewNSView: NSView {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     private var reduceMotion: Bool { still || Power.saving || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-    private var mayMove: Bool { window?.isVisible == true && !reduceMotion && (!inWindow || NSApp.isActive || Self.pretendInFront) }
+    var mayMove: Bool { window?.isVisible == true && !reduceMotion && (!inWindow || NSApp.isActive || Self.pretendInFront) }
 
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); window == nil ? stop() : wake() }
     override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); show() }
@@ -137,7 +187,12 @@ class CrewNSView: NSView {
         return g.from + (g.to - g.from) * min(1, (CACurrentMediaTime() - g.began) / g.seconds)
     }
     /// The square the figure stands in.
-    var figureRect: CGRect { glide == nil ? bounds : CGRect(x: glideX, y: 0, width: bounds.height, height: bounds.height) }
+    var figureRect: CGRect {
+        let h = bounds.height - headroom
+        return glide != nil ? CGRect(x: glideX, y: headroom, width: h, height: h) : place ?? CGRect(x: 0, y: headroom, width: bounds.width, height: h)
+    }
+    /// Space above the figure for a tall hat.
+    var headroom: CGFloat = 0 { didSet { if headroom != oldValue { show() } } }
 
     func startGlide(from: CGFloat, to: CGFloat, seconds: Double) {
         glide = Glide(from: from, to: to, began: CACurrentMediaTime(), seconds: seconds)
@@ -175,7 +230,7 @@ class CrewNSView: NSView {
         }
         guard mayMove else {
             link?.invalidate(); link = nil
-            now = act.pose(at: 0, still: true); adjust?(&now); shownLevel = level
+            now = act.pose(at: 0, still: true); shape(&now, 0); turn = 0; squash = 1; shownLevel = level
             show()
             return
         }
@@ -206,13 +261,16 @@ class CrewNSView: NSView {
         idle = t
     }
 
-    @objc private func frameTick(_ l: CADisplayLink) {
+    @objc private func frameTick(_ l: CADisplayLink) { tick(at: l.timestamp) }
+    /// One frame. `--only=play` calls it itself, because a display that is off sends none.
+    func tick(at t: Double) {
         guard mayMove else { wake(); return }
-        let t = l.timestamp, dt = last == 0 ? 1 / 30 : min(0.05, t - last)
+        let dt = last == 0 ? 1 / 30 : min(0.05, t - last)
         last = t
-        if act == .gesture(.walk), adjust == nil, t - started > 0.35, stage?.busy != true, abs(level - shownLevel) < 0.03 { loopWalk(); return }
+        let travelling = advance(dt), swinging = swing(dt) || travelling
+        if act == .gesture(.walk), !held, !airborne, !swinging, t - started > 0.35, stage?.busy != true, abs(level - shownLevel) < 0.03 { loopWalk(); return }
         var target = act.pose(at: (t - started) * speed, still: false)
-        adjust?(&target)
+        shape(&target, t)
 
         // Pupils first, then the face, then the head.
         cursor = NSEvent.mouseLocation
@@ -226,14 +284,14 @@ class CrewNSView: NSView {
         target[.lean] += wind * 2.4; target[.head] += wind * 3.5
 
         // Two half steps keep the stiff springs steady at 30 frames a second.
-        var moving = act.keepsMoving || adjust != nil || stage?.busy == true
+        var moving = act.keepsMoving || swinging || stage?.busy == true
         for _ in 0..<2 {
             for j in Joint.allCases {
                 let i = j.rawValue
                 let (stiff, damp): (Double, Double) = switch j {
                 case .eyeX, .eyeY: (420, 34)
                 case .head, .faceX: (90, 15)
-                case .lh, .lk, .lf, .rh, .rk, .rf: act == .gesture(.hang) ? (70, 7) : (420, 36)
+                case .lh, .lk, .lf, .rh, .rk, .rf: held || airborne ? (70, 7) : (420, 36)
                 default: act.keepsMoving ? (420, 36) : (210, 22)
                 }
                 speeds[i] += ((target.joints[i] - now.joints[i]) * stiff - speeds[i] * damp) * dt / 2
@@ -258,7 +316,7 @@ class CrewNSView: NSView {
     /// Where a point of the screen is from the eyes, each way -1 to 1. Nil when it is far away.
     private func gaze(at p: CGPoint) -> CGPoint? {
         guard let window else { return nil }
-        let eyes = window.convertPoint(toScreen: convert(CGPoint(x: bounds.midX, y: bounds.height * 0.17), to: nil))
+        let eyes = window.convertPoint(toScreen: convert(CGPoint(x: figureRect.midX, y: figureRect.minY + figureRect.height * 0.17), to: nil))
         let dx = p.x - eyes.x, dy = eyes.y - p.y, d = hypot(dx, dy)
         guard d > 1, d < 700 else { return nil }
         let g = min(1, d / 110)
@@ -277,7 +335,7 @@ class CrewNSView: NSView {
             body(c)
             return c
         }
-        guard let a = picture({ self.layers.root.superlayer?.render(in: $0) }),
+        guard let a = picture({ self.layer?.render(in: $0) }),
               let b = picture({ CrewDrawing.draw($0, in: self.bounds, look: self.look, pose: self.now, level: self.level, strap: self.strap, worn: self.worn, spin: self.spin, mirrored: self.facingRight) }),
               let x = a.data?.assumingMemoryBound(to: UInt8.self), let y = b.data?.assumingMemoryBound(to: UInt8.self) else { return (nil, 1) }
         var far = 0
@@ -361,7 +419,10 @@ struct CrewStage: View {
     var showsCrew = true
     /// Keeps moving while its window is behind another app.
     var always = false
+    /// Where its words start, from the top.
+    var wordsTop: CGFloat = 10
     @State private var link = StageLink()
+    @State private var words = StageWords()
 
     var body: some View {
         let mood = model.sceneMood(dark: scheme == .dark)
@@ -372,8 +433,16 @@ struct CrewStage: View {
                 Pier(night: mood == .night).frame(width: pierWidth, height: pierHeight).offset(x: g.size.width * x - pierWidth / 2, y: pierHeight - pierShows)
                 if showsCrew {
                     let feet = pierShows - pierHeight * 0.3
-                    Ellipse().fill(Color.black.opacity(0.28)).frame(width: figure * 0.34, height: 9).offset(x: g.size.width * x - figure * 0.17, y: -feet + 4)
-                    CrewView(act: act, look: look, link: link, always: always).frame(width: figure, height: figure).offset(x: g.size.width * x - figure / 2, y: -feet + figure * (1 - CrewArt.floor / CrewArt.frame.height))
+                    let home = CGPoint(x: g.size.width * x, y: g.size.height - feet)
+                    StageCrew(act: act, look: look, link: link, words: words, always: always, figure: figure, home: home, pier: home.x - pierWidth / 2...home.x + pierWidth / 2)
+                    if let line = words.line ?? model.jobLine {
+                        Text(line).font(.system(size: 12, weight: .medium)).foregroundStyle(FB.Ink.ink).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 10).padding(.vertical, 7)
+                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(FB.Ink.paperRaised))
+                            .frame(maxWidth: min(170, g.size.width - 16))
+                            .position(x: min(g.size.width - min(85, g.size.width / 2 - 8) - 8, max(min(85, g.size.width / 2 - 8) + 8, home.x)), y: wordsTop + 16)
+                            .allowsHitTesting(false).transition(.opacity)
+                    }
                 }
             }
         }

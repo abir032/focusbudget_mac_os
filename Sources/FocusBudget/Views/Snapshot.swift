@@ -56,7 +56,80 @@ enum Snapshotter {
         model.settings.crewOn = true
         model.breakSession = BreakSession(.stretch, wheelchair: false)
         await measure("guided break", BreakView(), CGSize(width: 400, height: 600))
+        model.settings.productiveMode = false
+        await measure("guided break with wind, birds and fish", BreakView(), CGSize(width: 400, height: 600))
         model.breakSession = nil
+    }
+
+    /// `--only=play`: clicks, strokes, carries, shakes and drops the character in a window and on the desktop. About 45 seconds.
+    private static func play(_ model: AppModel, _ dir: String) async {
+        SceneNSView.pretendInFront = true; CrewNSView.pretendInFront = true; CrewController.testing = true
+        var n = 0
+        func photo(_ v: NSView, _ name: String) {
+            v.layoutSubtreeIfNeeded(); v.displayIfNeeded(); CATransaction.flush()
+            guard let c = CGContext(data: nil, width: Int(v.bounds.width) * 2, height: Int(v.bounds.height) * 2, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue) else { return }
+            c.setFillColor(gray: 0.7, alpha: 1); c.fill(CGRect(x: 0, y: 0, width: c.width, height: c.height))
+            if v.isFlipped { c.translateBy(x: 0, y: CGFloat(c.height)); c.scaleBy(x: 2, y: -2) } else { c.scaleBy(x: 2, y: 2) }
+            v.layer?.render(in: c)
+            n += 1
+            if let i = c.makeImage() { try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: String(format: "%@/play-%02d-%@.png", dir, n, name))) }
+        }
+        func run(_ c: CrewNSView, _ seconds: Double) async {
+            let end = CACurrentMediaTime() + seconds
+            while CACurrentMediaTime() < end { c.tick(at: CACurrentMediaTime()); try? await Task.sleep(for: .milliseconds(30)) }
+        }
+        func find<T: NSView>(_ t: T.Type, _ v: NSView) -> T? { (v as? T) ?? v.subviews.lazy.compactMap { find(t, $0) }.first }
+        func shake(_ v: TouchCrewView, _ p: NSPoint) async { for i in 0..<16 { v.carried(to: NSPoint(x: p.x + (i % 2 == 0 ? 30 : -30), y: p.y), dx: i % 2 == 0 ? 60 : -60); await run(v, 0.06) } }
+
+        // In a window
+        let size = CGSize(width: 400, height: 300)
+        let host = NSHostingController(rootView: CrewStage(act: .gesture(.stand), figure: 170, x: 0.68, pierWidth: 170, pierHeight: 60, pierShows: 60).frame(width: size.width, height: size.height).environment(model).themed(model))
+        let w = NSPanel(contentRect: CGRect(origin: CGPoint(x: 260, y: 260), size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        w.contentViewController = host; w.isReleasedWhenClosed = false; w.hidesOnDeactivate = false; w.setContentSize(size); w.orderFrontRegardless()
+        try? await Task.sleep(for: .milliseconds(500))
+        guard let v = find(StageCrewNSView.self, host.view) else { print("play: no character in the window"); return }
+        func grip() -> NSPoint { w.convertPoint(toScreen: v.convert(CGPoint(x: v.figureRect.minX + 170 * 0.6, y: v.figureRect.minY + 170 * 0.07), to: nil)) }
+        let start = grip()
+        v.poked(); await run(v, 0.5); photo(host.view, "click")
+        for _ in 0..<3 { v.poked() }; await run(v, 0.6); photo(host.view, "four-clicks")
+        for i in 0..<8 { v.stroked(i % 2 == 0 ? 4 : -4) }; await run(v, 0.6); photo(host.view, "stroke")
+        _ = v.lifted()
+        for i in 0..<20 { v.carried(to: NSPoint(x: start.x - Double(i) * 7, y: start.y + min(40, Double(i) * 5)), dx: -7); await run(v, 0.03) }
+        photo(host.view, "carry"); await run(v, 1.4); v.carried(to: NSPoint(x: start.x - 133, y: start.y + 40), dx: 0); await run(v, 0.2); photo(host.view, "carry-words")
+        v.carried(to: NSPoint(x: start.x - 200, y: start.y + 40), dx: 0); v.dropped(.zero); await run(v, 0.12); photo(host.view, "fall")
+        await run(v, 0.75); photo(host.view, "water"); await run(v, 1.9); photo(host.view, "climb"); await run(v, 1); photo(host.view, "wet")
+        _ = v.lifted(); await shake(v, start); photo(host.view, "shaken"); v.carried(to: start, dx: 0); v.dropped(.zero); await run(v, 0.8); photo(host.view, "dizzy"); await run(v, 2.4); photo(host.view, "dont-shake")
+        for i in 0..<8 { v.stroked(i % 2 == 0 ? 4 : -4) }
+        await run(v, 3); model.job = .waiting; await run(v, 0.7); photo(host.view, "job-waiting"); model.job = .done; await run(v, 0.5); photo(host.view, "job-done"); model.job = nil
+        w.orderOut(nil)
+
+        // On the desktop, over a window of this app
+        let area = NSScreen.main!.visibleFrame, board = NSWindow(contentRect: CGRect(x: area.midX - 300, y: area.minY + 150, width: 600, height: 330), styleMask: [.titled], backing: .buffered, defer: false)
+        board.isReleasedWhenClosed = false; board.orderFrontRegardless()
+        model.update { $0.crewRange = .perch; $0.crewSize = 128; $0.onboardingDone = true }
+        model.crew?.refresh(); try? await Task.sleep(for: .milliseconds(500))
+        guard let d = NSApp.windows.compactMap({ $0.contentView as? TouchCrewView }).first, let p = d.window else { print("play: no character on the desktop"); board.orderOut(nil); return }
+        func words() -> String { NSApp.windows.filter { $0 is NSPanel && $0.isVisible && $0 !== p && $0 !== w && $0.contentView is NSView && $0.frame.width < 330 }.map { "a tag \(Int($0.frame.width)) x \(Int($0.frame.height))" }.joined(separator: ", ") }
+        func report(_ step: String) { let r = d.convert(d.figureRect, to: nil), o = p.convertPoint(toScreen: r.origin); print("desktop \(step): feet at \(Int(o.x + r.width / 2)), \(Int(o.y + r.height * (1 - CrewArt.floor / CrewArt.frame.height))), \(d.act), sits: \(d.seated), \(words())"); photo(d, "desk-\(step)") }
+        print("floor \(Int(area.minY)), window edge \(Int(board.frame.maxY)), window from \(Int(board.frame.minX)) to \(Int(board.frame.maxX))")
+        report("start")
+        d.poked(); await run(d, 0.6); report("click")
+        func drop(_ step: String, _ to: NSPoint, _ v: CGVector = .zero, shaking: Bool = false, wait: Double = 1.4) async {
+            guard d.lifted() else { print("desktop \(step): could not be lifted"); return }
+            d.carried(to: to, dx: 0); await run(d, 0.3)
+            if shaking { await shake(d, to) }
+            report(step + "-held"); d.dropped(v); await run(d, wait); report(step)
+        }
+        await drop("window", NSPoint(x: board.frame.midX, y: board.frame.maxY + 160))
+        await run(d, 2.2); model.crew?.refresh(); await run(d, 0.4); report("sitting")
+        await drop("chart", NSPoint(x: board.frame.midX, y: board.frame.midY + 100), wait: 0.6); await run(d, 2.2); report("after-chart")
+        await drop("floor", NSPoint(x: area.minX + area.width * 0.12, y: area.minY + 220))
+        await drop("home", NSPoint(x: area.minX + area.width * 0.12, y: area.minY + 220))
+        await drop("thrown", NSPoint(x: area.minX + area.width * 0.12, y: area.minY + 300), CGVector(dx: 420, dy: 300))
+        await drop("dizzy", NSPoint(x: area.minX + area.width * 0.2, y: area.minY + 220), shaking: true)
+        model.crew?.say(CrewLines.drift(minutes: 11, app: "Xcode", tone: .neutral, now: model.now)); await run(d, 0.3)
+        print("a reminder can be carried away: \(d.lifted())")
+        board.orderOut(nil)
     }
 
     /// `--only=desk`: one errand on the real desktop, about ten seconds. Saves each panel and prints where it stood.
@@ -187,6 +260,7 @@ enum Snapshotter {
             }
         }
         if filter?.contains("cost") == true { await cost(model) }
+        if filter?.contains("play") == true { await play(model, dir) }
         if filter?.contains("desk") == true { await desk(model, dir) }
     }
 }

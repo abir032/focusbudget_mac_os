@@ -69,7 +69,7 @@ struct PopoverView: View {
 
     private var scene: some View {
         let m = message
-        return CrewStage(act: m.act, figure: 138, x: 0.775, pierWidth: 120, pierHeight: 52, pierShows: 30, radius: FB.Radius.sheet, focus: CGPoint(x: 0.5, y: 0.56), calm: model.activeBlock == nil && !model.isPaused, showsCrew: model.settings.crewOn)
+        return CrewStage(act: m.act, figure: 138, x: 0.775, pierWidth: 120, pierHeight: 52, pierShows: 30, radius: FB.Radius.sheet, focus: CGPoint(x: 0.5, y: 0.56), calm: model.activeBlock == nil && !model.isPaused, showsCrew: model.settings.crewOn, wordsTop: 42)
             .overlay(alignment: .top) {
                 HStack {
                     Text("Focus Budget").font(.system(size: 15, weight: .semibold))
