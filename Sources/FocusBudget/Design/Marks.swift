@@ -112,6 +112,7 @@ enum TapeMarker: Equatable { case needle, paused, block(String) }
 /// Past the limit the fill goes on hatched, up to a quarter of the length (UI guideline 8.3).
 struct Tape: View {
     @Environment(\.live) private var live
+    @Environment(\.room) private var room
     @Environment(AppModel.self) private var model
     let value: Double
     let scale: TapeScale
@@ -125,6 +126,8 @@ struct Tape: View {
 
     var body: some View {
         let skin = model.playfulOn ? model.equippedItem(slot: "capsule")?.id : nil
+        // A shorter tape carries half the numbers.
+        let major = room == .medium && scale.max / scale.major > 3.5 ? scale.major * 2 : scale.major
         Canvas { ctx, size in
             let inner = size.width - 12
             let over = Swift.max(0, value - scale.max)
@@ -143,12 +146,12 @@ struct Tape: View {
             if over > 0 { ctx.hatch(Path(CGRect(x: end + 1, y: 8, width: Swift.max(2, at - end - 1), height: 10))) }
 
             for v in stride(from: 0, through: scale.max + 0.001, by: scale.minor) {
-                let major = v.truncatingRemainder(dividingBy: scale.major) < 0.001
-                ctx.tick(x: x(v), top: 21, major: major)
+                let numbered = v.truncatingRemainder(dividingBy: major) < 0.001
+                ctx.tick(x: x(v), top: 21, major: numbered)
                 // The limit always gets its own number, so a major tick too close to it goes without.
-                if showNumbers, major, scale.max - v > scale.major * 0.6 || v == scale.max { ctx.axisLabel(format(v), x: x(v), y: 40, width: size.width) }
+                if showNumbers, numbered, scale.max - v > major * 0.6 || v == scale.max { ctx.axisLabel(format(v), x: x(v), y: 40, width: size.width) }
             }
-            if showNumbers, scale.max.truncatingRemainder(dividingBy: scale.major) >= 0.001 { ctx.axisLabel(format(scale.max), x: end, y: 40, width: size.width) }
+            if showNumbers, scale.max.truncatingRemainder(dividingBy: major) >= 0.001 { ctx.axisLabel(format(scale.max), x: end, y: 40, width: size.width) }
             ctx.fill(Path(CGRect(x: end - 1, y: 4, width: 2, height: 18)), with: .color(FB.Ink.ink))
             switch marker {
             case .needle: ctx.needle(x: at, top: 4, height: 21, color: needleIsLive ? live.mark : FB.Ink.ink)
@@ -198,6 +201,7 @@ struct BudgetTape: View {
 /// The day as one strip on an hour tape. Time away is bare paper; a pause is a dashed outline.
 struct DayStrip: View {
     @Environment(\.live) private var live
+    @Environment(\.room) private var room
     let segments: [RibbonSegment]
     let start: Date
     let end: Date
@@ -242,7 +246,7 @@ struct DayStrip: View {
                     let a = x(s.start) + 1, w = max(1.5, x(s.end) - x(s.start) - 2)
                     ctx.fillCategory(Path(roundedRect: CGRect(x: a, y: 8, width: w, height: height), cornerRadius: min(3, w / 2)), s.category)
                 }
-                HourAxis.draw(ctx, width: size.width, start: start, end: end, top: height + 12)
+                HourAxis.draw(ctx, width: size.width, start: start, end: end, top: height + 12, sparse: room == .narrow)
                 if let now, now >= start, now <= end { ctx.needle(x: min(size.width - 3.5, max(3.5, x(now))), top: 4, height: height + 11, color: needleIsLive ? live.mark : FB.Ink.ink) }
             }
             .onContinuousHover { phase in
@@ -270,11 +274,11 @@ enum HourAxis {
         return (s, max(e, s.addingTimeInterval(minimumHours * 3600)))
     }
 
-    static func draw(_ ctx: GraphicsContext, width: CGFloat, start: Date, end: Date, top: CGFloat, labelsAbove: Bool = false) {
+    static func draw(_ ctx: GraphicsContext, width: CGFloat, start: Date, end: Date, top: CGFloat, labelsAbove: Bool = false, sparse: Bool = false) {
         let span = end.timeIntervalSince(start), hours = span / 3600
         guard hours > 0 else { return }
         let perHour = width / hours
-        let every = [1, 2, 3, 4, 6].first { perHour * Double($0) >= 34 } ?? 6
+        let every = [1, 2, 3, 4, 6].first { perHour * Double($0) >= (sparse ? 64 : 34) } ?? 6
         for q in 0...Int((hours * 4).rounded(.down)) {
             let x = width * Double(q) * 900 / span, isHour = q % 4 == 0
             if !isHour && perHour < 48 { continue }

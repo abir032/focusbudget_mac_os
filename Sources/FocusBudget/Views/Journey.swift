@@ -17,6 +17,7 @@ struct CoinsNote: View {
 /// Journey (UI guideline 9.7): the walk, how far it is, today's quests, and the character's things.
 struct JourneyView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.room) private var room
     @State private var category: ShopCategory = .outfit
     @State private var chestToOpen: Store.ChestRow?
     @State private var buying: ShopItem?
@@ -26,8 +27,8 @@ struct JourneyView: View {
             VStack(alignment: .leading, spacing: 0) {
                 JourneyScene().frame(height: 230)
                 RegionProgress().padding(.top, 22)
-                HStack(alignment: .top, spacing: 56) {
-                    left.frame(width: 330, alignment: .leading)
+                room.row(spacing: room == .wide ? 56 : 32) {
+                    left.frame(maxWidth: room == .narrow ? .infinity : room == .medium ? 250 : 330, alignment: .leading)
                     things.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.top, 34)
@@ -50,14 +51,14 @@ struct JourneyView: View {
             ForEach(model.questProgress) { q in
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(q.template.title).fontWeight(.semibold)
+                        Text(q.template.title).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
                         Text(q.done ? "Done" : q.detail).font(.system(size: 12)).foregroundStyle(FB.Ink.ink2)
                     }
                     Spacer()
                     if q.done { Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).accessibilityHidden(true) }
                     Text("\(q.template.reward)").fontWeight(.semibold).monospacedDigit().accessibilityLabel("\(q.template.reward) coins")
                 }
-                .frame(height: 49).accessibilityElement(children: .combine)
+                .padding(.vertical, 6).frame(minHeight: 49).accessibilityElement(children: .combine)
                 Hairline()
             }
             Text(streakWords).foregroundStyle(FB.Ink.ink2).padding(.top, 12)
@@ -84,7 +85,7 @@ struct JourneyView: View {
                 Spacer()
                 PillPicker(options: ShopCategory.allCases, selection: $category) { $0 == .outfit ? "To wear" : $0 == .backdrop ? "Light" : "Tapes" }
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 20) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: room == .medium ? 3 : 4), spacing: 20) {
                 ForEach(Shop.items.filter { $0.category == category }) { tile($0) }
             }
         }
@@ -107,7 +108,7 @@ struct JourneyView: View {
     private var badges: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Badges").font(.system(size: 15, weight: .semibold))
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 48), GridItem(.flexible())], spacing: 0) {
+            LazyVGrid(columns: room == .narrow ? [GridItem(.flexible())] : [GridItem(.flexible(), spacing: room == .wide ? 48 : 28), GridItem(.flexible())], spacing: 0) {
                 ForEach(Badges.all) { b in
                     let when = model.badges[b.id]
                     VStack(spacing: 0) {
@@ -206,17 +207,18 @@ struct JourneyScene: View {
 
 /// Hours to the next region. Text and progress stay off the picture.
 private struct RegionProgress: View {
+    @Environment(\.room) private var room
     @Environment(AppModel.self) private var model
 
     var body: some View {
         let pos = model.journeyPosition, per = JourneyLogic.hoursPerRegion, regions = JourneyLogic.regions
         let here = regions[pos.regionIndex].name, left = Int(max(0, per - pos.hoursIntoRegion).rounded(.up))
-        HStack(spacing: 40) {
+        room.row(alignment: .center, spacing: 40, stacked: 16) {
             if pos.regionIndex + 1 < regions.count {
                 Hero(number: "\(left)", title: "focus \(left == 1 ? "hour" : "hours") to \(regions[pos.regionIndex + 1].name)", detail: "\(Int(pos.hoursIntoRegion)) of \(Int(per)) walked in \(here)", size: 64)
             } else { Text("\(here), the last region").font(.system(size: 17, weight: .semibold)) }
-            Spacer(minLength: 0)
-            Tape(value: pos.hoursIntoRegion, scale: TapeScale(max: per, minor: 5, major: 10), label: "\(Int(pos.hoursIntoRegion)) of \(Int(per)) hours walked").frame(width: 390)
+            if room != .narrow { Spacer(minLength: 0) }
+            Tape(value: pos.hoursIntoRegion, scale: TapeScale(max: per, minor: 5, major: 10), label: "\(Int(pos.hoursIntoRegion)) of \(Int(per)) hours walked").frame(minWidth: 180, maxWidth: room == .narrow ? .infinity : room == .medium ? 200 : 390)
         }
     }
 }

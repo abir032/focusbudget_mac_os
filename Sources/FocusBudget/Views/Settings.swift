@@ -22,6 +22,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 /// Six tabs on paper. In its own window the tabs sit on glass over the place; in the dashboard they sit on the sheet.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.room) private var room
     var ownWindow = false
 
     var body: some View {
@@ -41,7 +42,7 @@ struct SettingsView: View {
                     case .licence: LicenceTab()
                     }
                 }
-                .frame(maxWidth: 640, alignment: .leading).padding(.horizontal, 60).padding(.vertical, 26).frame(maxWidth: .infinity)
+                .frame(maxWidth: 640, alignment: .leading).padding(.horizontal, room == .wide ? 60 : 32).padding(.vertical, 26).frame(maxWidth: .infinity)
             }
             .id(model.settingsTab)
             .background { if ownWindow { FB.Ink.paper } }
@@ -49,6 +50,7 @@ struct SettingsView: View {
         }
         .padding(ownWindow ? 8 : 0)
         .background { if ownWindow { WindowBackdrop() } }
+        .background { if ownWindow { WindowButtonsInset() } }
         .ignoresSafeArea(edges: ownWindow ? .all : [])
         .frame(minWidth: ownWindow ? 760 : 0, minHeight: ownWindow ? 700 : 0)
         .font(.system(size: 13)).foregroundStyle(FB.Ink.ink)

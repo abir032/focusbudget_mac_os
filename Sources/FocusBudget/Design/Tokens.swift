@@ -83,6 +83,7 @@ struct LiveColour: Equatable {
 
 extension EnvironmentValues {
     @Entry var live = LiveColour(.red)
+    @Entry var room = Room.wide
 }
 
 // MARK: - Hero numerals

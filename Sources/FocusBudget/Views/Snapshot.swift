@@ -20,6 +20,8 @@ enum Snapshotter {
             window.contentView = v
             v.look = looks[i % looks.count]; v.facingRight = i % 5 == 0
             if i % 4 == 0 { v.worn = Set(Shop.items.map(\.id)) }
+            // From a still picture to a moving figure, as when it is chosen in a list. Nothing may stay behind.
+            v.still = true; v.display(); v.still = false; v.displayIfNeeded()
             let r = v.compare(act)
             print(String(format: "layers %d %@: %.2f%% of pixels differ", i, "\(act)", r.differs * 100))
             if let p = r.picture { try? NSBitmapImageRep(cgImage: p).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: String(format: "%@/layers-%02d.png", dir, i))) }
@@ -61,9 +63,11 @@ enum Snapshotter {
         let filter = CommandLine.arguments.first { $0.hasPrefix("--only=") }.map { String($0.dropFirst(7)).split(separator: ",").map(String.init) }
         var shots: [Shot] = []
         func dash(_ s: DashboardSection, dark: Bool = false, name: String? = nil) -> Shot {
-            Shot(name: name ?? "dashboard-\(s.rawValue)\(dark ? "-dark" : "")", size: CGSize(width: 1120, height: 760), dark: dark,
+            Shot(name: name ?? "dashboard-\(s.rawValue)\(dark ? "-dark" : "")", size: CGSize(width: width, height: 760), dark: dark,
                  view: AnyView(DashboardView().environment(model)), titled: true, section: s)
         }
+        // `--width=780` renders the main window at another width.
+        let width = CommandLine.arguments.first { $0.hasPrefix("--width=") }.flatMap { Double($0.dropFirst(8)) } ?? 1120
         shots.append(dash(.today)); shots.append(dash(.today, dark: true))
         for s in [DashboardSection.week, .month, .plan, .apps, .blocks, .journey, .settings] { shots.append(dash(s)) }
         func shot(_ name: String, _ w: CGFloat, _ h: CGFloat, dark: Bool = false, _ v: some View) { shots.append(Shot(name: name, size: CGSize(width: w, height: h), dark: dark, view: AnyView(v.environment(model).themed(model)))) }
@@ -102,6 +106,13 @@ enum Snapshotter {
             window.titleVisibility = .hidden
             window.orderFrontRegardless()
             try? await Task.sleep(for: .milliseconds(1200))
+            if shot.titled, let frame = window.contentView?.superview {
+                let hits = stride(from: 240.0, to: shot.size.width - 40, by: 20).filter { x in
+                    frame.hitTest(NSPoint(x: x, y: frame.bounds.height - 32)).map { !$0.isDescendant(of: window.contentView!) } ?? true
+                }
+                let close = window.standardWindowButton(.closeButton).map { frame.convert(CGPoint(x: $0.frame.midX, y: $0.frame.midY), from: $0.superview) } ?? .zero
+                print("\(shot.name): content \(Int(window.contentView!.bounds.width)) wide, close button at \(Int(close.x)), \(Int(frame.bounds.height - close.y)), takes clicks: \(frame.hitTest(close) is NSButton), header points covered by the title bar: \(hits.count)")
+            }
             if let frame = window.contentView?.superview ?? window.contentView, let rep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) {
                 frame.cacheDisplay(in: frame.bounds, to: rep)
                 if let png = rep.representation(using: .png, properties: [:]) {

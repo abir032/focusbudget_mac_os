@@ -7,6 +7,7 @@ enum DayMeasure: Hashable { case budget, category(ActivityCategory), score }
 /// One day (UI guideline 9.3): a hero with its tape, selectable rows, the day strip, then the apps.
 struct TodayView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.room) private var room
     let date: Date
     @State private var measure = DayMeasure.budget
     @State private var table = false
@@ -17,10 +18,9 @@ struct TodayView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if data.isToday || !data.summary.isEmpty {
-                    HStack(alignment: data.isToday ? .top : .bottom, spacing: 32) {
-                        measureBlock(data).frame(maxWidth: 500, alignment: .leading)
-                        Spacer(minLength: 0)
-                        rows(data).frame(minWidth: 220, maxWidth: 290)
+                    room.row(alignment: data.isToday ? .top : .bottom, spacing: 32, stacked: 18) {
+                        measureBlock(data).frame(maxWidth: room == .narrow ? .infinity : 500, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
+                        rows(data).frame(maxWidth: room == .narrow ? .infinity : room.side - (room == .medium ? 26 : 0))
                     }
                     strip(data).padding(.top, 28)
                 }
@@ -162,13 +162,12 @@ struct TodayView: View {
     // MARK: Lower half
 
     private func lower(_ d: DayData) -> some View {
-        HStack(alignment: .top, spacing: 32) {
+        room.row(spacing: 32) {
             VStack(alignment: .leading, spacing: 24) {
                 DayNotes()
                 TopItems(items: d.summary.topItems)
             }
-            .frame(maxWidth: 500, alignment: .leading)
-            Spacer(minLength: 0)
+            .frame(maxWidth: room == .narrow ? .infinity : 500, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .leading, spacing: 20) {
                 if !model.pauses(d.dayKey).isEmpty {
                     VStack(alignment: .leading, spacing: 3) {
@@ -178,12 +177,12 @@ struct TodayView: View {
                 }
                 ActivityCorner()
             }
-            .frame(minWidth: 220, maxWidth: 290, alignment: .leading)
+            .frame(width: room.side, alignment: .leading)
         }
     }
 
     private func empty(today: Bool) -> some View {
-        HStack(alignment: .top, spacing: 32) {
+        room.row(spacing: 32) {
             VStack(alignment: .leading, spacing: 10) {
                 Text(today ? "Nothing to show yet." : "Nothing was tracked on this day.").font(.system(size: 22, weight: .semibold))
                 if today {
@@ -194,8 +193,8 @@ struct TodayView: View {
                     }.padding(.top, 8)
                 }
             }
-            Spacer(minLength: 0)
-            if today { ActivityCorner(quiet: true).frame(minWidth: 220, maxWidth: 290) }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if today { ActivityCorner(quiet: true).frame(width: room.side, alignment: .leading) }
         }
     }
 }
@@ -289,9 +288,9 @@ struct TopItems: View {
             ForEach(items.prefix(6)) { item in
                 HStack(spacing: 10) {
                     AppIconView(bundleID: item.bundleID, host: item.host, name: model.name(for: item))
-                    Text(model.name(for: item)).lineLimit(1).truncationMode(.tail).help(model.name(for: item)).frame(width: 184, alignment: .leading)
-                    ShareBar(category: item.category, fraction: item.seconds / most).frame(minWidth: 40, maxWidth: 200)
-                    Text(FBFormat.short(item.seconds)).fontWeight(.medium).monospacedDigit().frame(minWidth: 74, maxWidth: .infinity, alignment: .trailing)
+                    Text(model.name(for: item)).lineLimit(1).truncationMode(.tail).help(model.name(for: item)).frame(minWidth: 80, maxWidth: 184, alignment: .leading)
+                    ShareBar(category: item.category, fraction: item.seconds / most).frame(minWidth: 40, maxWidth: .infinity)
+                    Text(FBFormat.short(item.seconds)).fontWeight(.medium).monospacedDigit().frame(width: 74, alignment: .trailing)
                 }
                 .frame(height: 33)
                 .contentShape(Rectangle())
@@ -318,6 +317,7 @@ struct ItemMenu: View {
 /// All items of a finished day.
 struct DayItemsTable: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.room) private var room
     let data: DayData
     var body: some View {
         let total = max(1, data.summary.tracked)
@@ -339,9 +339,9 @@ struct DayItemsTable: View {
     private func line<A: View, B: View, C: View, D: View>(@ViewBuilder _ name: () -> A, @ViewBuilder category: () -> B, @ViewBuilder time: () -> C, @ViewBuilder share: () -> D) -> some View {
         HStack(spacing: 0) {
             name().frame(maxWidth: .infinity, alignment: .leading)
-            category().frame(width: 200, alignment: .leading)
-            time().frame(width: 110, alignment: .trailing)
-            share().frame(width: 80, alignment: .trailing)
+            category().frame(width: room == .narrow ? 120 : 200, alignment: .leading)
+            time().frame(width: room == .narrow ? 90 : 110, alignment: .trailing)
+            share().frame(width: room == .narrow ? 60 : 80, alignment: .trailing)
         }.frame(height: 32)
     }
 }

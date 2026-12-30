@@ -126,6 +126,7 @@ struct MakeCharacterView: View {
 /// The corner on Today: one thing to do away from the screen, and the character showing it (spec CH12).
 struct ActivityCorner: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.room) private var room
     /// Early in the day there is nothing to suggest, so it only keeps you company.
     var quiet = false
     @State private var chosen: CrewActivity?
@@ -139,9 +140,9 @@ struct ActivityCorner: View {
                 Text(words.0).font(.system(size: 15, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
                 Text(words.1).foregroundStyle(FB.Ink.ink2).fixedSize(horizontal: false, vertical: true)
             }
-            HStack(alignment: .bottom, spacing: 14) {
-                CrewStage(act: pick.map { .gesture($0.gesture) } ?? model.crewAlongside, figure: 186, pierWidth: 128, pierHeight: 50, pierShows: 34, showsCrew: model.settings.crewOn)
-                    .frame(width: 146, height: 222)
+            HStack(alignment: .bottom, spacing: room == .wide ? 14 : 10) {
+                CrewStage(act: pick.map { .gesture($0.gesture) } ?? model.crewAlongside, figure: 186, pierWidth: room == .wide ? 128 : 108, pierHeight: 50, pierShows: 34, showsCrew: model.settings.crewOn)
+                    .frame(width: room == .wide ? 146 : 122, height: 222)
                 if !quiet, model.activeBlock == nil, !model.suggestionsOff {
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(CrewActivity.allCases.filter { ($0 != .task || hasTask) && ActivityPicker.fits($0, minutesToMeeting: model.minutesToMeeting) }) { a in

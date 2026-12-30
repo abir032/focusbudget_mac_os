@@ -38,23 +38,28 @@ struct DashboardView: View {
     @Environment(AppModel.self) private var model
     @State private var date = Date()
     @State private var search = ""
+    @State private var room = Room.wide
 
     var body: some View {
         HStack(spacing: 8) {
             Sidebar().frame(width: 196)
             VStack(spacing: 0) {
-                header.frame(height: 34).padding(.horizontal, 32).padding(.top, 7)
-                detail.frame(maxWidth: .infinity, maxHeight: .infinity)
+                header.frame(height: 34).padding(.horizontal, 32).frame(minWidth: 0, maxWidth: .infinity).padding(.top, 7)
+                detail.frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
+            .frame(minWidth: 0, maxWidth: .infinity)
             .background(FB.Ink.paper)
             .clipShape(RoundedRectangle(cornerRadius: FB.Radius.sheet, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: FB.Radius.sheet, style: .continuous).strokeBorder(FB.Ink.edge, lineWidth: 1))
         }
         .padding(8)
         .background { WindowBackdrop() }
+        .background { WindowButtonsInset() }
+        .environment(\.room, room)
+        .onGeometryChange(for: Room.self) { Room(window: $0.size.width) } action: { room = $0 }
         .ignoresSafeArea()
         .foregroundStyle(FB.Ink.ink)
-        .frame(minWidth: 900, minHeight: 600)
+        .frame(minWidth: Room.minimum, minHeight: 600)
         .background { shortcuts }
         .onChange(of: model.dashboardDate) { _, new in if let new { date = new; model.dashboardDate = nil } }
         .onAppear { date = model.dashboardDate ?? (model.demo ? model.now : date); model.dashboardDate = nil }
@@ -74,11 +79,11 @@ struct DashboardView: View {
             }
             Spacer(minLength: 8)
             if let b = model.activeBlock, model.dashboardSection != .blocks {
-                Button { model.endBlock() } label: { Label("\(b.name) \(model.blockCaption(b))", systemImage: b.symbol).monospacedDigit() }
+                Button { model.endBlock() } label: { Label(room == .wide ? "\(b.name) \(model.blockCaption(b))" : model.blockCaption(b), systemImage: b.symbol).monospacedDigit() }
                     .buttonStyle(.raised(height: 30)).help("End the \(b.name) block")
             }
             if ranged {
-                PillPicker(options: DashboardRange.allCases, selection: range) { $0.rawValue }
+                PillPicker(options: DashboardRange.allCases, selection: range) { $0.rawValue }.fixedSize()
                 Button { model.dashboardSection = .apps } label: { Image(systemName: "magnifyingglass").frame(width: 34, height: 34).contentShape(Circle()) }
                     .buttonStyle(.plain).glassEffect(.regular, in: .circle).help("Search apps and sites").accessibilityLabel("Search apps and sites")
             }
@@ -114,11 +119,12 @@ struct DashboardView: View {
         let f = DateFormatter()
         switch model.dashboardSection {
         case .today:
-            f.dateFormat = model.dayCal.calendar.isDate(date, equalTo: model.now, toGranularity: .year) ? "EEEE, d MMMM" : "EEEE, d MMMM yyyy"
+            let thisYear = model.dayCal.calendar.isDate(date, equalTo: model.now, toGranularity: .year)
+            f.dateFormat = (room == .wide ? "EEEE, d MMMM" : room == .medium ? "EEEE, d MMM" : "EEE, d MMM") + (thisYear ? "" : " yyyy")
             return f.string(from: date)
         case .week:
             let w = model.weekInterval(containing: date), last = w.end.addingTimeInterval(-6 * 3600)
-            f.dateFormat = "d MMMM"
+            f.dateFormat = room == .narrow ? "d MMM" : "d MMMM"
             let end = f.string(from: last)
             if model.dayCal.calendar.isDate(w.start, equalTo: last, toGranularity: .month) { f.dateFormat = "d" }
             return "\(f.string(from: w.start)) – \(end)"

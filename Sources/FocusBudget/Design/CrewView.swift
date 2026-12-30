@@ -61,7 +61,8 @@ class CrewNSView: NSView {
     var worn: Set<String> = [] { didSet { if worn != oldValue { layers.forget(); wake() } } }
     var strap = NSColor.red { didSet { if strap != oldValue { layers.forget(); show() } } }
     var speed = 1.0
-    var still = false
+    /// Changing this wipes the old drawing, or it would stay behind the moving layers.
+    var still = false { didSet { if still != oldValue { needsDisplay = true; wake() } } }
     /// In a window the character pauses while the app is not in front. On the desktop it does not.
     var inWindow = false
     var facingRight = false { didSet { if facingRight != oldValue { show() } } }

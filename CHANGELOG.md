@@ -30,10 +30,15 @@ Newest first. Version numbers follow the design package.
 - The character is shown as moving layers instead of being redrawn. Walking on the desktop now costs under 1% of one core after the first second, and standing about 0.5%.
 - The character does not move in Low Power Mode.
 - The menu bar icon is redrawn only when it changes.
+- `--snapshot=<dir> --width=780` renders the main window at another width.
 - `--snapshot=<dir> --only=layers` checks the moving character against the plain drawing.
 
 ### Fixed
 
+- The main window fits its width: three layouts for 1100 points and up, 900 to 1099, and down to 780, the new smallest width. Before, a smaller window cut off both sides.
+- The close, minimise and zoom buttons sit inside the sidebar panel, and inside the tab bar of the Settings window.
+- Choosing a character no longer leaves a second, still copy behind it.
+- Month showed no capsules for the first seven days.
 - `--demo` could open the real database when the demo one was busy. It now stops instead, and each demo has its own folder.
 - Two global shortcuts at once: each now answers only its own keys.
 

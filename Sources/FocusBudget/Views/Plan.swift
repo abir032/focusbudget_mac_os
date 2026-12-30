@@ -4,6 +4,7 @@ import FBCore
 /// Plan screen (UI guideline 9.8): calendar, focus windows and your day on one hour axis, then the focus list.
 struct PlanView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.room) private var room
     @State private var showTable = false
     @State private var showAdd = false
 
@@ -16,11 +17,11 @@ struct PlanView: View {
                         if model.settings.calendarEnabled {
                             if model.calendarAccess != .granted && !model.demo { accessOff("Calendar", calendar: true) } else { lanes }
                         }
-                        HStack(alignment: .top, spacing: 50) {
+                        room.row(spacing: room == .wide ? 50 : 32) {
                             if model.settings.remindersEnabled {
                                 if model.remindersAccess != .granted && !model.demo { accessOff("Reminders", calendar: false).frame(maxWidth: .infinity, alignment: .leading) }
                                 else { focusList.frame(maxWidth: .infinity, alignment: .leading) }
-                            } else { Spacer() }
+                            } else if room != .narrow { Spacer() }
                             if model.settings.calendarEnabled { protected.frame(width: 256, alignment: .leading) }
                         }
                         taskHistory
@@ -182,7 +183,7 @@ struct PlanAccessNote: View {
     var body: some View {
         if model.isPro {
             HStack(spacing: 10) {
-                Text("Calendar and Reminders, read-only").foregroundStyle(FB.Ink.ink2)
+                Text("Calendar and Reminders, read-only").foregroundStyle(FB.Ink.ink2).lineLimit(1)
                 Button("Manage") { model.settingsTab = .privacy; model.dashboardSection = .settings }.buttonStyle(.inkLink).fontWeight(.medium)
             }
         }

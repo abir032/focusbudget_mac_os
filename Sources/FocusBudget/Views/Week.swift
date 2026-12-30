@@ -22,6 +22,7 @@ enum WeekMeasure: String, CaseIterable, Identifiable {
 /// Week (UI guideline 9.4): one hero, one measure at a time, last week as an outline behind.
 struct WeekView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.room) private var room
     let date: Date
     var onOpenDay: (Date) -> Void
     @State private var measure = WeekMeasure.distracting
@@ -32,12 +33,11 @@ struct WeekView: View {
         let w = model.weekData(containing: date)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .bottom, spacing: 32) {
-                    hero(w).frame(maxWidth: 480, alignment: .leading)
-                    Spacer(minLength: 0)
+                room.row(alignment: .bottom, spacing: 32) {
+                    hero(w).frame(maxWidth: .infinity, alignment: .leading)
                     VStack(spacing: 2) {
                         ForEach(WeekMeasure.allCases) { m in LiveRow(label: m.rawValue, value: total(w, m), selected: measure == m) { measure = m } }
-                    }.frame(minWidth: 220, maxWidth: 290)
+                    }.frame(maxWidth: room == .narrow ? .infinity : room.side - (room == .medium ? 26 : 0))
                 }
                 Group {
                     if table { weekTable(w) } else {
@@ -173,7 +173,7 @@ struct WeekBars: View {
                 ctx.fill(p, with: .color(FB.Ink.paper))
                 ctx.fillCategory(p, measure == .distracting ? .distracting : .productive)
             }
-            if measure == .distracting, d.budgetMin > 0 { ctx.fill(Path(CGRect(x: mid - width / 2 - 20, y: y(d.budgetSec) - 1, width: width + 34, height: 2)), with: .color(FB.Ink.ink)) }
+            if measure == .distracting, d.budgetMin > 0 { ctx.fill(Path(CGRect(x: max(mid - width / 2 - 20, mid - slot / 2 + 3), y: y(d.budgetSec) - 1, width: min(width + 34, slot - 6), height: 2)), with: .color(FB.Ink.ink)) }
             ctx.fill(Path(CGRect(x: mid - 0.5, y: base + 4, width: 1, height: 5)), with: .color(FB.Ink.stone))
             ctx.draw(Text(label(d)).font(.system(size: 12)).foregroundStyle(FB.Ink.ink2), at: CGPoint(x: mid, y: 272))
             ctx.draw(Text(measure.text(d)).font(.system(size: 12, weight: .semibold).monospacedDigit()).foregroundStyle(FB.Ink.ink), at: CGPoint(x: mid, y: 290))
@@ -261,6 +261,7 @@ struct WeeklyReview: View {
 struct MonthView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.live) private var live
+    @Environment(\.room) private var room
     let date: Date
     var onOpenDay: (Date) -> Void
     @State private var table = false
@@ -278,18 +279,25 @@ struct MonthView: View {
         let scores = real.compactMap(\.focusScore), average = scores.isEmpty ? nil : scores.reduce(0, +) / scores.count
         let choice = picked.flatMap { days.indices.contains($0 - 1) && days[$0 - 1] != nil ? $0 : nil } ?? days.lastIndex { $0 != nil }.map { $0 + 1 }
         return ScrollView {
-            HStack(alignment: .top, spacing: 42) {
+            // Seven columns need the whole width of a smaller window, so the facts go under them.
+            let layout = room == .wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 42)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 30))
+            layout {
                 VStack(alignment: .leading, spacing: 14) {
                     if table {
                         PaperTable(columns: ["Day", "Focus Score", "Productive", "Distracting"],
                                    rows: days.enumerated().compactMap { i, d in d.map { ["\(i + 1)", $0.focusScore.map(String.init) ?? "–", FBFormat.short($0.productive), FBFormat.short($0.distracting)] } })
                     } else {
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 62), spacing: 8, alignment: .leading), count: 7), alignment: .leading, spacing: 6) {
-                            ForEach(0..<7, id: \.self) { i in
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 58), spacing: room == .wide ? 8 : 4, alignment: .leading), count: 7), alignment: .leading, spacing: 6) {
+                            // Names, blanks and days need ids of their own, or the grid drops the first seven days.
+                            ForEach((0..<7).map { "name\($0)" }, id: \.self) { id in
+                                let i = Int(id.dropFirst(4))!
                                 Text(cal.shortStandaloneWeekdaySymbols[(cal.firstWeekday - 1 + i) % 7]).foregroundStyle(FB.Ink.ink2).padding(.leading, 9)
                             }
-                            ForEach(0..<lead, id: \.self) { i in Color.clear.frame(height: 78).id("lead\(i)") }
-                            ForEach(Array(days.enumerated()), id: \.offset) { i, d in cell(i + 1, d, ring: choice == i + 1) }
+                            ForEach((0..<lead).map { "blank\($0)" }, id: \.self) { _ in Color.clear.frame(height: 78) }
+                            ForEach(days.indices.map { "day\($0)" }, id: \.self) { id in
+                                let i = Int(id.dropFirst(3))!
+                                cell(i + 1, days[i], ring: choice == i + 1)
+                            }
                         }
                     }
                     HStack(alignment: .top) {
@@ -299,10 +307,11 @@ struct MonthView: View {
                         }.fixedSize(horizontal: false, vertical: true)
                         Spacer(); TableToggle(on: $table)
                     }
-                }.frame(maxWidth: 620)
-                Spacer(minLength: 0)
-                VStack(alignment: .leading, spacing: 0) {
-                    Hero(number: average.map(String.init) ?? "–", title: "average", detail: "Focus Score", size: 72).padding(.bottom, 26)
+                }.frame(maxWidth: 620, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
+                let facts = room == .wide ? AnyLayout(VStackLayout(alignment: .leading, spacing: 26)) : AnyLayout(HStackLayout(alignment: .top, spacing: 48))
+                facts {
+                    Hero(number: average.map(String.init) ?? "–", title: "average", detail: "Focus Score", size: 72)
+                    VStack(alignment: .leading, spacing: 0) {
                     let inside = real.filter { !$0.overBudget }.count
                     FactRow(label: "Inside budget", value: "\(inside) \(inside == 1 ? "day" : "days")")
                     FactRow(label: "Longest stretch", value: FBFormat.short(real.map(\.longestFocus).max() ?? 0))
@@ -310,7 +319,8 @@ struct MonthView: View {
                         FactRow(label: "Picked", value: format(d, "EEE d"), last: true)
                         Button("Open \(format(d, "EEEE d"))") { onOpenDay(d.addingTimeInterval(12 * 3600)) }.buttonStyle(.inkLink).fontWeight(.medium).padding(.top, 10)
                     }
-                }.frame(width: 190)
+                    }.frame(maxWidth: 320)
+                }.frame(width: room == .wide ? 190 : nil, alignment: .leading)
             }
             .padding(.horizontal, 32).padding(.top, 30).padding(.bottom, 24)
         }

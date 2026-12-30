@@ -5,6 +5,7 @@ import FBCore
 struct AppsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.live) private var live
+    @Environment(\.room) private var room
     var search: String
     @State private var tab: Tab = .distracting
     @State private var selection = Set<String>()
@@ -73,13 +74,18 @@ struct AppsView: View {
         return "\(used.count == 1 ? "One" : ChartWords.word(used.count)) of these used all \(total) \(kind) minutes today."
     }
 
+    /// Column widths. A narrow window goes without the average.
+    private var widths: (category: CGFloat, today: CGFloat, average: CGFloat, cap: CGFloat, gap: CGFloat) {
+        switch room { case .wide: (160, 90, 110, 150, 34); case .medium: (134, 76, 100, 112, 24); case .narrow: (134, 72, 0, 104, 22) }
+    }
+
     private var columns: some View {
         HStack(spacing: 0) {
             Text("App or site").padding(.leading, 28).frame(maxWidth: .infinity, alignment: .leading)
-            Text("Category").frame(width: 160, alignment: .leading)
-            Text("Today").frame(width: 90, alignment: .trailing)
-            Text("7-day average").frame(width: 110, alignment: .trailing)
-            Text("Daily cap").padding(.leading, 34).frame(width: 150, alignment: .leading)
+            Text("Category").frame(width: widths.category, alignment: .leading)
+            Text("Today").frame(width: widths.today, alignment: .trailing)
+            if room != .narrow { Text("7-day average").lineLimit(1).frame(width: widths.average, alignment: .trailing) }
+            Text("Daily cap").padding(.leading, widths.gap).frame(width: widths.cap, alignment: .leading)
         }
         .foregroundStyle(FB.Ink.ink2).padding(.bottom, 6).accessibilityHidden(true)
     }
@@ -96,10 +102,10 @@ struct AppsView: View {
                 Picker("Category", selection: Binding(get: { r.category }, set: { pending = ([r.key], $0) })) {
                     ForEach([ActivityCategory.productive, .neutral, .distracting]) { Text($0.label).tag($0) }
                 }
-                .labelsHidden().frame(width: 124).frame(width: 160, alignment: .leading)
-                Text(r.today < 60 ? "–" : FBFormat.short(r.today)).fontWeight(.semibold).frame(width: 90, alignment: .trailing)
-                Text(r.average7 < 60 ? "–" : FBFormat.short(r.average7)).foregroundStyle(FB.Ink.ink2).frame(width: 110, alignment: .trailing)
-                Button { if model.isPro { capSheet = r } else { proSheet = true } } label: { capLabel(r) }.buttonStyle(.plain).padding(.leading, 34).frame(width: 150, alignment: .leading)
+                .labelsHidden().frame(width: 124).frame(width: widths.category, alignment: .leading)
+                Text(r.today < 60 ? "–" : FBFormat.short(r.today)).fontWeight(.semibold).frame(width: widths.today, alignment: .trailing)
+                if room != .narrow { Text(r.average7 < 60 ? "–" : FBFormat.short(r.average7)).foregroundStyle(FB.Ink.ink2).frame(width: widths.average, alignment: .trailing) }
+                Button { if model.isPro { capSheet = r } else { proSheet = true } } label: { capLabel(r) }.buttonStyle(.plain).padding(.leading, widths.gap).frame(width: widths.cap, alignment: .leading)
             }
             .monospacedDigit().frame(height: 44)
             Hairline()
@@ -188,6 +194,7 @@ struct NewBlockButton: View {
 
 struct BlocksView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.room) private var room
     @State private var showScheduled = false
     @State private var proSheet = false
     @State private var showTable = false
@@ -227,7 +234,7 @@ struct BlocksView: View {
 
     private var templates: some View {
         let all = model.templates, half = (all.count + 1) / 2
-        return HStack(alignment: .top, spacing: 48) {
+        return room.row(spacing: room == .wide ? 48 : 28, stacked: 0) {
             ForEach([Array(all.prefix(half)), Array(all.dropFirst(half))], id: \.self) { column in
                 VStack(spacing: 0) { ForEach(column) { template($0) } }.frame(maxWidth: .infinity)
             }
