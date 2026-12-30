@@ -2,208 +2,158 @@ import SwiftUI
 import AppKit
 import FBCore
 
-/// Menu-bar popover (UI guideline 9.1). A five-second answer: score, mode, budget, today's totals.
+/// Menu-bar popover (UI guideline 9.1): the place, one message, minutes left, today's totals.
 struct PopoverView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
-    @State private var showCustomBlock = false
+    @State private var startingBlock = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-            if let prompt = model.awayPrompt { AwayCard(prompt: prompt).padding(.top, 12) }
-            scoreRow.padding(.top, 14)
-            if model.isPaused { pausedRow.padding(.top, 14) }
-            budgetBlock.padding(.top, 18)
-            if let note = model.budgetNote { Text(note).font(.callout).foregroundStyle(.secondary).padding(.top, 4) }
-            if let b = model.activeBlock { blockRow(b).padding(.top, 14) }
-            if model.planActive, let task = model.currentTask { nowRow(task).padding(.top, 16) }
-            totals.padding(.top, 18)
-            if model.playfulOn && model.settings.companion != .none && !model.settings.reducePlayful { playfulStrip.padding(.top, 14) }
-            if !model.newAppKeys.isEmpty { newApps.padding(.top, 12) }
-            Spacer(minLength: 16)
-            actions
+        Group {
+            if startingBlock { StartBlockView { startingBlock = false } }
+            else if let prompt = model.awayPrompt { AwayPanel(prompt: prompt) }
+            else { main }
         }
-        .padding(16)
-        .frame(width: 320)
-        .fixedSize(horizontal: false, vertical: true)
+        .font(.system(size: 13)).foregroundStyle(FB.Ink.ink)
+        .background(FB.Ink.paper)
         .task { model.refreshAuthorization() }
     }
 
-    // MARK: Parts
-
-    private var header: some View {
-        HStack {
-            Text("Focus Budget").font(.system(size: 15, weight: .semibold))
-            Spacer()
-            Button { NSApp.activate(ignoringOtherApps: true); openSettings() } label: { Image(systemName: "gearshape") }
-                .buttonStyle(.plain).foregroundStyle(.secondary).help("Settings").accessibilityLabel("Settings")
+    private var main: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear.frame(height: 194)
+            hero
+            BudgetTape(state: model.budget, marker: marker).padding(.top, 14)
+            if !model.isPaused, model.activeBlock == nil, model.planActive, let task = model.currentTask { nowRow(task) }
+            VStack(spacing: 0) {
+                Hairline()
+                FactRow(label: "Productive", value: FBFormat.short(model.summary.productive), category: .productive)
+                FactRow(label: "Distracting", value: FBFormat.short(model.summary.distracting), category: .distracting)
+                FactRow(label: "Offline", value: FBFormat.short(model.summary.offline), category: .offline, last: true)
+            }
+            .padding(.top, 4)
+            if model.activeBlock == nil { mode.padding(.top, 8) }
+            if !model.newAppKeys.isEmpty {
+                Button("\(model.newAppKeys.count) new \(model.newAppKeys.count == 1 ? "app" : "apps") to sort") { model.openAppsRequest = true; openDashboard() }
+                    .buttonStyle(.quietLink).padding(.top, 10)
+            }
+            Spacer(minLength: 10)
+            actions
+            Button("Open the dashboard") { openDashboard() }.buttonStyle(.inkLink).fontWeight(.medium).frame(maxWidth: .infinity).padding(.top, 12)
         }
+        .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 16)
+        .frame(width: 380, height: 660)
+        .overlay(alignment: .top) { scene.padding(8) }
     }
 
-    private var scoreRow: some View {
-        HStack(alignment: .bottom) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Focus Score").foregroundStyle(.secondary)
-                if let s = model.summary.focusScore {
-                    Text("\(s)").font(.hero(56)).tracking(-1.5)
-                } else {
-                    Text("—").font(.hero(56)).foregroundStyle(.secondary)
-                    Text("Not enough data yet").font(.callout).foregroundStyle(.secondary)
+    // MARK: Scene and message
+
+    private var message: (act: CrewAct, title: String, detail: String, button: String?, action: () -> Void) {
+        if let b = model.activeBlock {
+            return (model.crewAlongside, b.name, b.plannedEnd.map { "Until \(FBFormat.hhmm($0))" } ?? "Until you stop it", nil, {})
+        }
+        if model.isPaused {
+            let until = model.pausedUntil.flatMap { $0 == .distantFuture ? nil : "Paused until \(FBFormat.hhmm($0))" } ?? "Paused until you resume"
+            return (.gesture(.stand), "Nothing is recorded.", until, "Resume", { model.resume() })
+        }
+        if model.budget.level == .exceeded {
+            let next = model.dayCal.interval(containing: model.now).end
+            return (.gesture(.turnOver), "That’s today’s \(model.budget.budgetMinutes).", "Starts again at \(FBFormat.hhmm(next, calendar: model.dayCal.calendar))", nil, {})
+        }
+        if let a = model.suggestedActivity {
+            let w = model.activityWords(a), worked = Int(model.workedWithoutBreak / 60)
+            return (.gesture(a.gesture), w.title, a == .task || worked < 5 ? w.detail : "You’re \(worked) minutes in", "Start", { model.startActivity(a) })
+        }
+        return (model.crewAlongside, model.settings.productiveMode ? "Carry on." : "Only counting.", model.settings.productiveMode ? "Nothing needs you" : "Reminders are off", nil, {})
+    }
+
+    private var scene: some View {
+        let m = message
+        return CrewStage(act: m.act, figure: 138, x: 0.775, pierWidth: 120, pierHeight: 52, pierShows: 30, radius: FB.Radius.sheet, focus: CGPoint(x: 0.5, y: 0.56), calm: true, showsCrew: model.settings.crewOn)
+            .overlay(alignment: .top) {
+                HStack {
+                    Text("Focus Budget").font(.system(size: 15, weight: .semibold))
+                    Spacer()
+                    Button { NSApp.activate(ignoringOtherApps: true); openSettings() } label: { Image(systemName: "gearshape").font(.system(size: 14)).frame(width: 28, height: 28).contentShape(Rectangle()) }
+                        .buttonStyle(.plain).help("Settings").accessibilityLabel("Settings")
                 }
+                .padding(.leading, 16).padding(.trailing, 12).padding(.top, 10)
             }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 3) {
-                HStack(spacing: 10) {
-                    Text("Productive Mode").fontWeight(.semibold)
-                    Toggle("Productive Mode", isOn: model.binding(\.productiveMode)).toggleStyle(.switch).labelsHidden()
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(m.title).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
+                    Text(m.detail).fixedSize(horizontal: false, vertical: true)
+                    if let b = m.button { Button(b, action: m.action).buttonStyle(.ink(height: 28)).padding(.top, 9) }
                 }
-                Text(modeCaption).font(.callout).foregroundStyle(.secondary)
+                .padding(.horizontal, 13).padding(.vertical, 11).frame(width: 176, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(FB.Ink.paper.opacity(0.86)))
+                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(.white.opacity(0.35)))
+                .padding(10)
             }
+            .frame(height: 196)
+    }
+
+    // MARK: Numbers
+
+    @ViewBuilder private var hero: some View {
+        let b = model.budget
+        if let block = model.activeBlock {
+            if let end = block.plannedEnd {
+                Hero(number: "\(max(0, Int((end.timeIntervalSince(model.now) / 60).rounded(.up))))", title: "minutes of \(block.name) left", detail: "reminders are off", size: 56)
+            } else { Hero(number: "\(Int(model.now.timeIntervalSince(block.start) / 60))", title: "minutes of \(block.name)", detail: "reminders are off", size: 56) }
+        } else if b.level == .exceeded {
+            let over = Int(b.overBySec / 60)
+            Hero(number: "\(over)", title: over == 1 ? "minute over" : "minutes over", detail: "\(b.usedMinutes) used of \(b.budgetMinutes)", size: 56)
+        } else {
+            Hero(number: "\(b.remainingMinutes)", title: b.remainingMinutes == 1 ? "minute left" : "minutes left", detail: model.isPaused ? "waiting for you" : "of today’s \(b.budgetMinutes)", size: 56)
         }
     }
 
-    private var modeCaption: String {
-        guard model.settings.productiveMode else { return "Off. Tracking only." }
-        if model.settings.scope == .workHours { return "On until \(FBFormat.hhmm(model.workEnd))" }
-        return "On"
-    }
-
-    private var pausedRow: some View {
-        HStack {
-            Image(systemName: "pause.circle").foregroundStyle(.secondary)
-            Text(pausedText).foregroundStyle(.secondary)
-            Spacer()
-            Button("Resume") { model.resume() }.buttonStyle(.plain).foregroundStyle(Color.accentColor).fontWeight(.medium)
-        }
-    }
-
-    private var pausedText: String {
-        guard let p = model.pausedUntil else { return "Paused" }
-        return p == .distantFuture ? "Paused until you resume" : "Paused until \(FBFormat.hhmm(p))"
-    }
-
-    private var budgetBlock: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Distraction budget").foregroundStyle(.secondary)
-            BudgetReadout(state: model.budget)
-            BudgetCapsule(state: model.budget, height: 8).padding(.top, 6)
-        }
-    }
-
-    private func blockRow(_ b: BlockInstance) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: b.symbol).foregroundStyle(FB.Data.offline).frame(width: 20)
-            VStack(alignment: .leading, spacing: 0) {
-                Text("\(b.name) block").fontWeight(.medium)
-                Text(blockCaption(b)).font(.callout).foregroundStyle(.secondary).monospacedDigit()
-            }
-            Spacer()
-            Button("End") { model.endBlock() }.buttonStyle(.glass).controlSize(.small)
-        }
-    }
-
-    private func blockCaption(_ b: BlockInstance) -> String {
-        if let end = b.plannedEnd { return "\(FBFormat.short(max(0, end.timeIntervalSince(model.now)))) left" }
-        return "Running for \(FBFormat.short(model.now.timeIntervalSince(b.start)))"
+    private var marker: TapeMarker {
+        if let b = model.activeBlock { return .block(b.symbol) }
+        return model.isPaused ? .paused : .needle
     }
 
     private func nowRow(_ task: ReminderItem) -> some View {
         HStack(spacing: 12) {
-            Circle().strokeBorder(Color.secondary, lineWidth: 1.5).frame(width: 18, height: 18).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Now").font(.callout).foregroundStyle(.secondary)
-                Text(task.title).fontWeight(.medium).lineLimit(1).truncationMode(.tail)
-            }
+            Circle().strokeBorder(FB.Ink.ink2, lineWidth: 1.3).frame(width: 18, height: 18).accessibilityHidden(true)
+            Text(task.title).fontWeight(.semibold).lineLimit(1)
             Spacer(minLength: 8)
-            if let w = model.currentWindow {
-                Text("Window ends \(FBFormat.hhmm(w.end))").font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
-            }
+            if let w = model.currentWindow { Text("until \(FBFormat.hhmm(w.end))").foregroundStyle(FB.Ink.ink2) }
         }
-        .accessibilityElement(children: .combine)
+        .frame(height: 38).accessibilityElement(children: .combine)
     }
 
-    private var totals: some View {
-        VStack(spacing: 0) {
-            totalRow(.productive, "Productive", model.summary.productive)
-            Hairline()
-            totalRow(.distracting, "Distracting", model.summary.distracting)
-            if model.summary.offline > 0 || model.summary.neutral == 0 {
-                Hairline()
-                totalRow(.offline, offlineLabel, model.summary.offline)
+    private var mode: some View {
+        Toggle(isOn: model.binding(\.productiveMode)) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Productive Mode").fontWeight(.semibold)
+                Text(modeCaption).foregroundStyle(FB.Ink.ink2)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .toggleStyle(.ink).disabled(model.isPaused)
     }
 
-    private var offlineLabel: String {
-        let names = Set(model.liveSlices.filter { $0.category == .offline }.compactMap(\.blockName))
-        return names.count == 1 ? "Offline, \(names.first!.lowercased()) block" : "Offline"
+    private var modeCaption: String {
+        if model.isPaused { return "Off while paused" }
+        guard model.settings.productiveMode else { return "Off, only counting" }
+        return model.settings.scope == .workHours ? "On until \(FBFormat.hhmm(model.workEnd))" : "On all day"
     }
 
-    private func totalRow(_ c: ActivityCategory, _ label: String, _ seconds: TimeInterval) -> some View {
+    @ViewBuilder private var actions: some View {
         HStack(spacing: 10) {
-            CategorySwatch(category: c)
-            Text(label)
-            Spacer()
-            Text(FBFormat.short(seconds)).fontWeight(.medium).monospacedDigit().accessibilityLabel(FBFormat.spoken(seconds))
-        }
-        .padding(.vertical, 6)
-    }
-
-    private var playfulStrip: some View {
-        VStack(spacing: 0) {
-            Hairline().padding(.bottom, 12)
-            HStack(spacing: 12) {
-                CompanionView(character: model.settings.companion, state: model.companionState,
-                              equipped: Shop.items.filter { model.equipped($0.id) }, name: model.settings.companionName, width: 40)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("\(model.coinsToday) coins today").fontWeight(.medium).monospacedDigit()
-                    if let q = model.questProgress.first(where: { !$0.done }) {
-                        Text("Quest: \(q.template.title.prefix(1).lowercased() + q.template.title.dropFirst())")
-                            .font(.callout).foregroundStyle(.secondary).lineLimit(2)
-                    }
-                }
-                Spacer(minLength: 0)
+            if model.activeBlock != nil {
+                Button("15 more minutes") { model.extendBlock(minutes: 15) }.buttonStyle(.raised(height: 38, wide: true)).disabled(model.activeBlock?.plannedMin == nil)
+                Button("I’m back") { model.breakSession == nil ? model.endBlock() : model.endBreak() }.buttonStyle(.ink(height: 38, wide: true))
+            } else if model.isPaused {
+                Button("Until tomorrow") { model.pauseUntilTomorrow() }.buttonStyle(.raised(height: 38, wide: true))
+                Button("Until I resume") { model.pauseUntilResumed() }.buttonStyle(.raised(height: 38, wide: true))
+            } else {
+                Button("Start a block") { startingBlock = true }.buttonStyle(.raised(height: 38, wide: true))
+                Button("Pause") { model.pause(minutes: 60) }.buttonStyle(.raised(height: 38, wide: true)).help("Pauses for an hour. You can make it longer.")
             }
-        }
-    }
-
-    private var newApps: some View {
-        Button {
-            model.openAppsRequest = true
-            openDashboard()
-        } label: {
-            Text("\(model.newAppKeys.count) new \(model.newAppKeys.count == 1 ? "app" : "apps") to classify")
-                .font(.callout).foregroundStyle(.secondary)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var actions: some View {
-        VStack(spacing: 12) {
-            GlassEffectContainer(spacing: 10) {
-                HStack(spacing: 10) {
-                    Menu {
-                        ForEach(model.templates) { t in
-                            Button { model.startBlock(t, minutes: t.defaultMin) } label: { Label("\(t.name), \(t.defaultMin) min", systemImage: t.symbol) }
-                        }
-                        Divider()
-                        Button("Custom block…") { showCustomBlock = true }
-                    } label: { Label("Start block", systemImage: "play.fill").frame(maxWidth: .infinity) }
-                        .buttonStyle(.glass).controlSize(.large)
-                        .popover(isPresented: $showCustomBlock, arrowEdge: .bottom) { CustomBlockForm(isPresented: $showCustomBlock) }
-
-                    Menu {
-                        Button("15 minutes") { model.pause(minutes: 15) }
-                        Button("1 hour") { model.pause(minutes: 60) }
-                        Button("Until tomorrow") { model.pauseUntilTomorrow() }
-                        Button("Until I resume") { model.pauseUntilResumed() }
-                    } label: { Label("Pause", systemImage: "pause.fill").frame(maxWidth: .infinity) }
-                        .buttonStyle(.glass).controlSize(.large)
-                }
-            }
-            Button("Open dashboard") { openDashboard() }.buttonStyle(.plain).foregroundStyle(Color.accentColor).fontWeight(.medium)
         }
     }
 
@@ -213,64 +163,158 @@ struct PopoverView: View {
     }
 }
 
-struct CustomBlockForm: View {
+// MARK: - Start a block
+
+struct StartBlockView: View {
     @Environment(AppModel.self) private var model
-    @Binding var isPresented: Bool
-    @State private var name = ""
-    @State private var minutes = 45
-    @State private var untilStopped = false
+    @State private var chosen = "gym"
+    @State private var minutes = 90.0
+    @State private var open = false
     @State private var counts: ActivityCategory = .offline
+    var close: () -> Void
+
+    private var template: BlockTemplate? { model.templates.first { $0.id == chosen } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Custom block").font(.headline)
-            TextField("Name", text: $name).textFieldStyle(.roundedBorder)
-            Toggle("Until I stop", isOn: $untilStopped)
-            if !untilStopped { Stepper("\(minutes) min", value: $minutes, in: 5...480, step: 5) }
-            Picker("Logs as", selection: $counts) {
-                Text("Offline").tag(ActivityCategory.offline)
-                Text("Productive").tag(ActivityCategory.productive)
-            }.pickerStyle(.segmented)
-            HStack {
-                Spacer()
-                Button("Cancel") { isPresented = false }
-                Button("Start block") {
-                    model.startCustomBlock(name: name, minutes: untilStopped ? nil : minutes, category: counts)
-                    isPresented = false
-                }.buttonStyle(.glassProminent).keyboardShortcut(.defaultAction)
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Start a block").font(.system(size: 15, weight: .semibold))
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 4), spacing: 9) {
+                ForEach(model.templates.prefix(12)) { t in tile(t) }
             }
+            .padding(.top, 16)
+            HStack {
+                if open { Hero(number: "0", title: "minutes so far", detail: "until you stop it", size: 56) }
+                else { Hero(number: "\(Int(minutes))", title: "minutes", detail: "until \(FBFormat.hhmm(model.now.addingTimeInterval(minutes * 60)))", size: 56) }
+            }
+            .padding(.top, 22)
+            GeometryReader { g in
+                Tape(value: open ? 0 : minutes, scale: TapeScale(max: 180, minor: 15, major: 30), label: "Length, \(Int(minutes)) minutes")
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                        open = false
+                        minutes = min(180, max(5, ((v.location.x - 6) / (g.size.width - 12) * 180 / 5).rounded() * 5))
+                    })
+            }
+            .frame(height: 48).padding(.top, 14)
+            .accessibilityElement().accessibilityLabel("Length").accessibilityValue("\(Int(minutes)) minutes")
+            .accessibilityAdjustableAction { minutes = min(180, max(5, minutes + ($0 == .increment ? 5 : -5))) }
+            Hairline().padding(.top, 6)
+            Toggle(isOn: $open) { Text("Until I stop it").frame(maxWidth: .infinity, alignment: .leading) }.toggleStyle(.ink).frame(height: 42)
+            Hairline()
+            HStack {
+                Text("Counts as"); Spacer()
+                Picker("Counts as", selection: $counts) { ForEach([ActivityCategory.offline, .productive, .neutral], id: \.self) { Text($0.label).tag($0) } }.labelsHidden().fixedSize()
+            }
+            .frame(height: 42)
+            Hairline()
+            HStack(spacing: 10) {
+                Button("Cancel", action: close).buttonStyle(.outline(height: 38, wide: true)).keyboardShortcut(.cancelAction)
+                Button("Start \(template?.name ?? "")") {
+                    guard var t = template else { return }
+                    t.category = counts
+                    model.startBlock(t, minutes: open ? nil : Int(minutes))
+                    close()
+                }
+                .buttonStyle(.ink(height: 38, wide: true)).keyboardShortcut(.defaultAction).disabled(template == nil)
+            }
+            .padding(.top, 20)
         }
-        .padding(16).frame(width: 280)
+        .padding(24).frame(width: 380).background(FB.Ink.paper).foregroundStyle(FB.Ink.ink).font(.system(size: 13))
+        .onAppear { if let t = template ?? model.templates.first { pick(t) } }
+    }
+
+    private func pick(_ t: BlockTemplate) { chosen = t.id; minutes = Double(min(180, max(5, t.defaultMin))); counts = t.category }
+
+    private func tile(_ t: BlockTemplate) -> some View {
+        let on = t.id == chosen
+        return Button { pick(t) } label: {
+            VStack(spacing: 8) { Image(systemName: t.symbol).font(.system(size: 15, weight: .medium)).frame(height: 18); Text(t.name).fontWeight(.medium).lineLimit(1) }
+                .frame(maxWidth: .infinity).frame(height: 66)
+                .foregroundStyle(on ? FB.Ink.paper : FB.Ink.ink)
+                .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(on ? FB.Ink.ink : .clear))
+                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(on ? .clear : FB.Ink.rule))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
-/// "You were away 2 h 5 m. What was it?" (K6)
-struct AwayCard: View {
+// MARK: - Away time (K6)
+
+struct AwayPanel: View {
     @Environment(AppModel.self) private var model
     let prompt: AwayPrompt
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("You were away \(FBFormat.spoken(prompt.duration)). What was it?").fontWeight(.semibold)
-            FlowChips {
-                ForEach(["gym", "lunch", "meeting", "break"], id: \.self) { id in
-                    if let t = model.templates.first(where: { $0.id == id }) {
-                        Button(t.name) { model.labelAway(prompt, template: t, name: nil) }.buttonStyle(.glass).controlSize(.small)
-                    }
-                }
-                Button("Other") { model.labelAway(prompt, template: nil, name: "Away") }.buttonStyle(.glass).controlSize(.small)
-                Button("Discard") { model.discardAway() }.buttonStyle(.plain).foregroundStyle(.secondary).controlSize(.small)
+        HStack(spacing: 0) {
+            CrewStage(act: .gesture(.wave), figure: 220, pierWidth: 158, pierHeight: 56, pierShows: 50, radius: 0, showsCrew: model.settings.crewOn).frame(width: 170)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("You were away for \(FBFormat.short(prompt.duration)).").font(.system(size: 21, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                Text("\(FBFormat.hhmm(prompt.start)) to \(FBFormat.hhmm(prompt.end)). What was it?").font(.system(size: 15)).padding(.top, 6)
+                AwayChoices(prompt: prompt).padding(.top, 18)
+                Spacer(minLength: 16)
+                Button("Leave it blank") { model.discardAway() }.buttonStyle(.inkLink).font(.system(size: 14))
             }
+            .padding(26).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(12)
-        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+        .frame(width: 560, height: 304)
     }
 }
 
-/// Wrapping row of small controls.
-struct FlowChips<Content: View>: View {
-    @ViewBuilder var content: Content
+/// The same question as one line on Today.
+struct AwayQuestion: View {
+    @Environment(AppModel.self) private var model
+    let prompt: AwayPrompt
     var body: some View {
-        HStack(spacing: 6) { content }.fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("You were away from \(FBFormat.hhmm(prompt.start)) to \(FBFormat.hhmm(prompt.end)). What was it?").fontWeight(.semibold)
+                Spacer()
+                Button("Leave it blank") { model.discardAway() }.buttonStyle(.quietLink)
+            }
+            AwayChoices(prompt: prompt)
+        }
+    }
+}
+
+private struct AwayChoices: View {
+    @Environment(AppModel.self) private var model
+    let prompt: AwayPrompt
+    @State private var naming = false
+    @State private var name = ""
+    var body: some View {
+        if naming {
+            HStack {
+                TextField("What was it?", text: $name).textFieldStyle(.roundedBorder).onSubmit(save)
+                Button("Save", action: save).buttonStyle(.ink)
+            }
+        } else {
+            Wrap(spacing: 8) {
+                ForEach(["lunch", "gym", "walk", "meeting", "break"], id: \.self) { id in
+                    if let t = model.templates.first(where: { $0.id == id }) {
+                        Button { model.labelAway(prompt, template: t, name: nil) } label: { Label(t.name, systemImage: t.symbol) }.buttonStyle(.outline(height: 34))
+                    }
+                }
+                Button("Other…") { naming = true }.buttonStyle(.outline(height: 34))
+            }
+        }
+    }
+    private func save() { model.labelAway(prompt, template: nil, name: name.isEmpty ? "Away" : name) }
+}
+
+/// Lays its children in rows and wraps.
+struct Wrap: Layout {
+    var spacing: CGFloat = 8
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { place(proposal.width ?? .infinity, subviews).size }
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (v, p) in zip(subviews, place(b.width, subviews).points) { v.place(at: CGPoint(x: b.minX + p.x, y: b.minY + p.y), proposal: .unspecified) }
+    }
+    private func place(_ width: CGFloat, _ views: Subviews) -> (points: [CGPoint], size: CGSize) {
+        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, widest: CGFloat = 0, out: [CGPoint] = []
+        for v in views {
+            let s = v.sizeThatFits(.unspecified)
+            if x > 0, x + s.width > width { x = 0; y += row + spacing; row = 0 }
+            out.append(CGPoint(x: x, y: y)); x += s.width + spacing; row = max(row, s.height); widest = max(widest, x - spacing)
+        }
+        return (out, CGSize(width: widest, height: y + row))
     }
 }

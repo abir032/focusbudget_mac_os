@@ -18,7 +18,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         guard let center else { return }
         center.delegate = self
         let blockEnd = UNNotificationCategory(identifier: "blockEnd", actions: [
-            UNNotificationAction(identifier: Action.extendBlock.rawValue, title: "Extend 15 min"),
+            UNNotificationAction(identifier: Action.extendBlock.rawValue, title: "15 more"),
             UNNotificationAction(identifier: Action.doneBlock.rawValue, title: "Done")
         ], intentIdentifiers: [])
         let budget = UNNotificationCategory(identifier: "budget", actions: [
@@ -28,7 +28,13 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         let plain = UNNotificationCategory(identifier: "plain", actions: [
             UNNotificationAction(identifier: Action.openDashboard.rawValue, title: "Open dashboard", options: [.foreground])
         ], intentIdentifiers: [])
-        center.setNotificationCategories([blockEnd, budget, plain])
+        let open = UNNotificationCategory(identifier: "open", actions: [
+            UNNotificationAction(identifier: Action.openDashboard.rawValue, title: "Open", options: [.foreground])
+        ], intentIdentifiers: [])
+        let ok = UNNotificationCategory(identifier: "ok", actions: [
+            UNNotificationAction(identifier: Action.doneBlock.rawValue, title: "OK")
+        ], intentIdentifiers: [])
+        center.setNotificationCategories([blockEnd, budget, plain, open, ok])
     }
 
     func requestAuthorization() async -> Bool {
