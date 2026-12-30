@@ -39,7 +39,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     func requestAuthorization() async -> Bool {
         guard let center else { return false }
-        return (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+        return await PermissionAsk.run { (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false }
     }
 
     func status() async -> UNAuthorizationStatus {

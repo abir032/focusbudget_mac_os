@@ -200,7 +200,9 @@ extension AppModel {
     // MARK: Permission flows (Q4)
 
     func connectCalendar() async {
-        let ok = await planService.requestCalendar()
+        // macOS asks only once. After a no, only System Settings can change it.
+        if planService.calendarAccess() == .denied { refreshAuthorization(); PlanService.openPrivacySettings(calendar: true); return }
+        let ok = await PermissionAsk.run { await planService.requestCalendar() }
         refreshAuthorization()
         if ok {
             let cals = planService.calendars()
@@ -214,7 +216,8 @@ extension AppModel {
     }
 
     func connectReminders() async {
-        let ok = await planService.requestReminders()
+        if planService.remindersAccess() == .denied { refreshAuthorization(); PlanService.openPrivacySettings(calendar: false); return }
+        let ok = await PermissionAsk.run { await planService.requestReminders() }
         refreshAuthorization()
         if ok {
             let lists = planService.reminderLists()
@@ -224,6 +227,12 @@ extension AppModel {
             }
             startTrialIfFirstProUse()
         }
+        refreshPlan()
+    }
+
+    /// Back from System Settings, perhaps with another answer.
+    func recheckPermissions() {
+        guard !demo, calendarAccess != planService.calendarAccess() || remindersAccess != planService.remindersAccess() else { return refreshAuthorization() }
         refreshPlan()
     }
 

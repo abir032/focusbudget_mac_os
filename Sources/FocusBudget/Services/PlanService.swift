@@ -119,6 +119,9 @@ final class PlanService {
 }
 
 extension PlanService {
+    static func openFocusSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Focus") { NSWorkspace.shared.open(url) }
+    }
     static func openAutomationSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") { NSWorkspace.shared.open(url) }
     }

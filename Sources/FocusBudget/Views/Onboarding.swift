@@ -31,6 +31,10 @@ struct OnboardingView: View {
         .font(.system(size: 14)).foregroundStyle(FB.Ink.ink)
         .frame(width: 720, height: 630).background(FB.Ink.paper).ignoresSafeArea()
         .sheet(isPresented: $showVerify) { VerifySheet() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            // Allowed in System Settings after a no.
+            Task { if notifications != nil, await model.notifier.status() == .authorized { notifications = "On" } }
+        }
         .onAppear { if model.settings.crewOn { member = model.settings.crewLook.member } }
     }
 

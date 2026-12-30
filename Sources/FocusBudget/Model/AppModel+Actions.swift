@@ -404,7 +404,9 @@ extension AppModel {
 
     func requestFocusStatus() {
         Task {
-            _ = await INFocusStatusCenter.default.requestAuthorization()
+            let status = INFocusStatusCenter.default.authorizationStatus
+            if status == .denied || status == .restricted { PlanService.openFocusSettings(); return }
+            _ = await PermissionAsk.run { await INFocusStatusCenter.default.requestAuthorization() }
             focusStatusAuthorized = INFocusStatusCenter.default.authorizationStatus == .authorized
         }
     }

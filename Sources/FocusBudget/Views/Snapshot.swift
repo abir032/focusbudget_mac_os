@@ -227,6 +227,25 @@ enum Snapshotter {
         print("gone after switching off: \(d.window?.isVisible != true), app in front unchanged: \(front() == before)")
     }
 
+    /// `--only=permission`: another app comes to the front while a permission is asked for, as it does when the macOS dialog closes.
+    /// The window must come back. About six seconds; the app behind this one is in front for a moment and needs an open window. A click elsewhere meanwhile spoils it. No real permission is asked for.
+    private static func permission(_ openDashboard: () -> Void) async {
+        NSApp.setActivationPolicy(.accessory)
+        NSApp.activate(ignoringOtherApps: true); openDashboard()
+        try? await Task.sleep(for: .seconds(1))
+        let own = ProcessInfo.processInfo.processIdentifier
+        func otherApp() async -> Bool {
+            DeskSurfaces.windows().first { $0.pid != own }.flatMap { NSRunningApplication(processIdentifier: $0.pid) }?.activate()
+            try? await Task.sleep(for: .seconds(1)); return true
+        }
+        func report(_ step: String) { print("permission \(step): app active \(NSApp.isActive), its window is the front one: \(DeskSurfaces.windows().first?.pid == own), key window: \(NSApp.keyWindow != nil), in front: \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "none"), last click \(Int(CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseDown))) s ago") }
+        report("before")
+        _ = await otherApp(); report("without bringing it back")
+        NSApp.activate(ignoringOtherApps: true); try? await Task.sleep(for: .milliseconds(600)); report("asking")
+        _ = await PermissionAsk.run { await otherApp() }
+        try? await Task.sleep(for: .milliseconds(1800)); report("after the answer")
+    }
+
     /// `--only=desk`: one errand on the real desktop, about ten seconds. Saves each panel and prints where it stood.
     private static func desk(_ model: AppModel, _ dir: String) async {
         let m = CrewLines.drift(minutes: 11, app: "Xcode", tone: .neutral, now: model.now)
@@ -369,6 +388,7 @@ enum Snapshotter {
         }
         if filter?.contains("rests") == true { await rests(model) }
         if filter?.contains("cost") == true { await cost(model) }
+        if filter?.contains("permission") == true { await permission(openDashboard) }
         if filter?.contains("commands") == true { await commands(model, dir) }
         if filter?.contains("play") == true { await play(model, dir) }
         if filter?.contains("desk") == true { await desk(model, dir) }

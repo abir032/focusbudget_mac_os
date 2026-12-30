@@ -116,6 +116,7 @@ struct MenuBarLabel: View {
                 NSApp.activate(ignoringOtherApps: true); openWindow(id: "dashboard")
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.recheckPermissions() }
         .onReceive(NotificationCenter.default.publisher(for: .fbOpenDashboard)) { _ in
             NSApp.activate(ignoringOtherApps: true); openWindow(id: "dashboard")
         }

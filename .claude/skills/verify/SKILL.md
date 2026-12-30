@@ -15,3 +15,5 @@ Steps 3 to 5 need step 2 first and can then run at the same time. Report any ste
 `--demo --snapshot=<dir> --only=rests` checks that a movement in the activity corner plays twice, rests and plays again (about 30 seconds). `--only=shop,sheet` renders the shop's day strips and icons and the export and idle app sheets.
 
 `--demo --snapshot=<dir> --only=commands` types to the character on the real desktop, takes commands back and tucks it away (about 30 seconds). It takes the keyboard for a moment, so run it alone: beside other demos "takes the keyboard" can be false.
+
+`--demo --snapshot=<dir> --only=permission` checks that the window comes back after a permission dialog (about 6 seconds). Run it alone: it puts the app behind it in front for a moment, which needs an open window. It asks for no real permission.

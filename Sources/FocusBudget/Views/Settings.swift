@@ -510,6 +510,7 @@ private struct PrivacyTab: View {
             }
         }
         .task { notifications = await model.notifier.status() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in Task { notifications = await model.notifier.status() } }
         .sheet(item: $pro) { ProSheet(feature: $0) }
         if model.isPro, s.calendarEnabled || s.remindersEnabled { PlanSettings() }
         SettingsGroup(title: "What it keeps") {

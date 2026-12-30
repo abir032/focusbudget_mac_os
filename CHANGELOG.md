@@ -54,6 +54,8 @@ Newest first. Version numbers follow the design package.
 - Fixed: Calendar and Reminders looked switched on in Settings when macOS no longer allowed them. Plan now has an Allow button when macOS can still ask.
 - Settings, General: save one of four matching wallpapers. The app never changes the wallpaper itself.
 - Settings, Crew: a slider sets the character's size, from 64 to 200 points. It changes on the desktop while you drag. Small, Medium and Large stay in its right-click menu.
+- Fixed: after you answered a macOS permission dialog, the window went behind other apps and looked as if it had crashed. It now comes back to the front.
+- Fixed: Connect did nothing for Calendar or Reminders once macOS had been told no. It now opens the right page in System Settings, and so does Focus status. Changes made there show as soon as you return.
 - Journey is always in the sidebar. While it is off, the page says what it is and turns it on. Before, the only way in was a switch in Settings, Crew.
 - You can play with the character inside the app too: click it, stroke its hair, pick it up, shake it and drop it. Beside the pier it falls into the water and climbs out again.
 - Carried, it swings from its hand. Let go, it flies on a little, falls with its arms up and bends its knees once.
