@@ -7,95 +7,50 @@ struct ProSheet: View {
     @Environment(\.dismiss) private var dismiss
     var feature: ProFeature?
 
+    private static let lines = [("Websites", "See which sites take your time"), ("Firm and Strict reminders", "For days that need more than one nudge"), ("Month and weekly review", "The longer view"),
+                                ("Today plan", "Your calendar and reminders beside your day"), ("Scheduled blocks and app caps", "Gym at 18:00, every Monday"), ("The whole crew", "Every outfit and temperament, coins and the Journey")]
+
     var body: some View {
         let e = model.entitlements
-        VStack(alignment: .leading, spacing: 16) {
-            Text(feature?.title ?? "Focus Budget Pro").font(.title2.weight(.semibold))
-            if let feature { Text(feature.blurb).foregroundStyle(.secondary) }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Pro includes").fontWeight(.semibold)
-                ForEach(ProFeature.shipped) { f in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: "checkmark").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
-                        Text(f.title)
-                    }
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Focus Budget Pro").font(.system(size: 24, weight: .semibold))
+            Text(e.status == .free ? "Free for 14 days, then pay once and keep it." : "Pay once and keep it. No account, no subscription.").font(.system(size: 14)).padding(.top, 8)
+            Hairline().padding(.top, 20)
+            ForEach(Self.lines, id: \.0) { l in
+                VStack(alignment: .leading, spacing: 1) { Text(l.0).fontWeight(.semibold); Text(l.1).foregroundStyle(FB.Ink.ink2) }.frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                Hairline()
             }
-            switch e.status {
-            case .free:
-                Text("The 14-day trial starts when you press the button below. Everything you record stays on your Mac.")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            case .trial(let d):
-                Text("Pro trial, \(d) \(d == 1 ? "day" : "days") left.").foregroundStyle(.secondary)
-            case .trialEnded:
-                Text("Pro trial ended. Your data and settings are kept.").foregroundStyle(.secondary)
-            case .pro:
-                Text("Pro is unlocked on this Mac.").foregroundStyle(.secondary)
-            }
-            if let m = e.purchaseMessage { Text(m).font(.callout).foregroundStyle(.secondary) }
-            HStack {
-                Button("Not now") { dismiss() }
+            if let m = e.purchaseMessage { Text(m).padding(.top, 12) }
+            HStack(spacing: 10) {
+                Button("Restore purchases") { Task { await e.restore() } }.buttonStyle(.inkLink)
                 Spacer()
-                if e.status == .free {
-                    Button("Try Pro free for 14 days") { model.startTrial(); dismiss() }.buttonStyle(.glassProminent).keyboardShortcut(.defaultAction)
-                } else if e.status != .pro {
-                    Button("Unlock Pro") { Task { await e.buy() } }.buttonStyle(.glassProminent).keyboardShortcut(.defaultAction)
-                }
+                Button("Not now") { dismiss() }.buttonStyle(.outline(height: 34)).keyboardShortcut(.cancelAction)
+                if e.status == .free { Button("Try it") { model.startTrial(); dismiss() }.buttonStyle(.ink).keyboardShortcut(.defaultAction) }
+                else if e.status != .pro { Button("Continue") { Task { await e.buy() } }.buttonStyle(.ink).keyboardShortcut(.defaultAction) }
             }
+            .padding(.top, 28)
+            Text(e.status == .free ? "The trial needs no payment details." : "The App Store shows the price before you pay.").foregroundStyle(FB.Ink.ink2).padding(.top, 14)
         }
-        .padding(24).frame(width: 420)
+        .font(.system(size: 13)).foregroundStyle(FB.Ink.ink).padding(32).frame(width: 440).background(FB.Ink.paper)
     }
 }
 
-/// Sidebar footer: one quiet text block (guideline 9.9). Nothing shows for free users who never started a trial.
+/// Sidebar footer: one quiet line in the last three days of the trial and after it (guideline 9.9).
 struct TrialFooter: View {
     @Environment(AppModel.self) private var model
     @State private var showSheet = false
 
-    var body: some View {
-        let e = model.entitlements
-        Group {
-            switch e.status {
-            case .trial(let d):
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Pro trial").fontWeight(.medium)
-                    Text("\(d) \(d == 1 ? "day" : "days") left").foregroundStyle(.secondary)
-                    Button("Unlock Pro") { showSheet = true }.buttonStyle(.plain).foregroundStyle(Color.accentColor)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Pro trial, \(d) \(d == 1 ? "day" : "days") left")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { showSheet = true }
-            case .trialEnded:
-                if !e.trial.endedNoticeShown || true {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Pro trial ended. Your data and settings are kept.").foregroundStyle(.secondary)
-                        Button("Unlock Pro") { showSheet = true }.buttonStyle(.plain).foregroundStyle(Color.accentColor)
-                    }
-                }
-            default:
-                EmptyView()
-            }
+    private var words: String? {
+        switch model.entitlements.status {
+        case .trial(let d) where d <= 3: "\(d) \(d == 1 ? "day" : "days") of Pro left"
+        case .trialEnded: "Pro trial ended"
+        default: nil
         }
-        .font(.callout)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12).padding(.bottom, 8)
-        .sheet(isPresented: $showSheet) { ProSheet(feature: nil) }
     }
-}
-
-/// A locked control keeps its place, dimmed, with a lock and one sentence (guideline 9.9).
-struct ProGated<Content: View>: View {
-    @Environment(AppModel.self) private var model
-    let feature: ProFeature
-    @ViewBuilder var content: Content
-    @State private var showSheet = false
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            content.disabled(!model.isPro).opacity(model.isPro ? 1 : 0.55)
-            ProLockNote(feature: feature, showSheet: $showSheet)
+        if let words {
+            Button { showSheet = true } label: { Text(words).font(.system(size: 12)).foregroundStyle(FB.Ink.ink2) }
+                .buttonStyle(.plain).padding(.horizontal, 10).padding(.bottom, 6).sheet(isPresented: $showSheet) { ProSheet() }
         }
-        .sheet(isPresented: $showSheet) { ProSheet(feature: feature) }
     }
 }

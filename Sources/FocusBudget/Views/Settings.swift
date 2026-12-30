@@ -4,454 +4,469 @@ import UserNotifications
 import FBCore
 
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case general, budget, nudges, tracking, plan, playful, appearance, privacy, permissions, licence
+    case general, budget, reminders, crew, privacy, licence
     var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .general: "General"
-        case .budget: "Budget"
-        case .nudges: "Nudges"
-        case .tracking: "Tracking"
-        case .plan: "Plan"
-        case .playful: "Playful"
-        case .appearance: "Appearance"
-        case .privacy: "Privacy and data"
-        case .permissions: "Permissions"
-        case .licence: "Licence"
-        }
-    }
+    var title: String { rawValue.capitalized }
     var symbol: String {
         switch self {
         case .general: "gearshape"
         case .budget: "capsule.lefthalf.filled"
-        case .nudges: "bell"
-        case .tracking: "scope"
-        case .plan: "calendar.day.timeline.left"
-        case .playful: "pawprint"
-        case .appearance: "paintbrush"
+        case .reminders: "bubble"
+        case .crew: "person"
         case .privacy: "lock"
-        case .permissions: "checkmark.shield"
-        case .licence: "key"
+        case .licence: "rosette"
         }
     }
 }
 
-/// Standard tabbed settings (guideline 3.1). `embedded` shows the same tabs inside the dashboard.
+/// Six tabs on paper. In its own window the tabs sit on glass over the place; in the dashboard they sit on the sheet.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
-    var embedded = false
+    var ownWindow = false
 
     var body: some View {
-        @Bindable var m = model
-        if embedded {
-            // Inside the dashboard the ten tabs would not fit in the toolbar, so they become a plain list on the left.
-            HStack(spacing: 0) {
-                List(SettingsTab.allCases, selection: $m.settingsTab) { t in
-                    Label(t.title, systemImage: t.symbol).tag(t)
+        let sheet = RoundedRectangle(cornerRadius: FB.Radius.sheet, style: .continuous)
+        VStack(spacing: 7) {
+            HStack(spacing: 4) { ForEach(SettingsTab.allCases) { tab($0) } }
+                .frame(maxWidth: .infinity).frame(height: ownWindow ? 84 : 68)
+                .background { if ownWindow { sheet.fill(.ultraThinMaterial) } }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 30) {
+                    switch model.settingsTab {
+                    case .general: GeneralTab()
+                    case .budget: BudgetTab()
+                    case .reminders: RemindersTab()
+                    case .crew: CrewTab()
+                    case .privacy: PrivacyTab()
+                    case .licence: LicenceTab()
+                    }
                 }
-                .listStyle(.sidebar).frame(width: 190)
-                Divider()
-                tabContent(model.settingsTab).id(model.settingsTab)
+                .frame(maxWidth: 640, alignment: .leading).padding(.horizontal, 60).padding(.vertical, 26).frame(maxWidth: .infinity)
             }
-        } else {
-            TabView(selection: $m.settingsTab) {
-                ForEach(SettingsTab.allCases) { t in
-                    Tab(t.title, systemImage: t.symbol, value: t) { tabContent(t) }
-                }
-            }
-            .frame(minWidth: 620, minHeight: 460)
+            .id(model.settingsTab)
+            .background { if ownWindow { FB.Ink.paper } }
+            .clipShape(ownWindow ? sheet : RoundedRectangle(cornerRadius: 0, style: .continuous))
         }
+        .padding(ownWindow ? 8 : 0)
+        .background { if ownWindow { WindowBackdrop() } }
+        .ignoresSafeArea(edges: ownWindow ? .all : [])
+        .frame(minWidth: ownWindow ? 760 : 0, minHeight: ownWindow ? 700 : 0)
+        .font(.system(size: 13)).foregroundStyle(FB.Ink.ink)
     }
 
-    @ViewBuilder private func tabContent(_ t: SettingsTab) -> some View {
-        Form {
-            switch t {
-            case .general: GeneralTab()
-            case .budget: BudgetTab()
-            case .nudges: NudgesTab()
-            case .tracking: TrackingTab()
-            case .plan: PlanTab()
-            case .playful: PlayfulTab()
-            case .appearance: AppearanceTab()
-            case .privacy: PrivacyTab()
-            case .permissions: PermissionsTab()
-            case .licence: LicenceTab()
-            }
+    private func tab(_ t: SettingsTab) -> some View {
+        let on = model.settingsTab == t
+        return Button { model.settingsTab = t } label: {
+            VStack(spacing: 5) { Image(systemName: t.symbol).font(.system(size: 15)).frame(height: 18); Text(t.title).font(.system(size: 12, weight: on ? .semibold : .regular)) }
+                .frame(width: 84, height: 54).background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(on ? FB.Ink.press : .clear)).contentShape(Rectangle())
         }
-        .formStyle(.grouped)
+        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
-private struct GeneralTab: View {
-    @Environment(AppModel.self) private var model
-    var body: some View {
-        Section("Startup") {
-            Toggle("Open at login", isOn: model.binding(\.launchAtLogin))
-            Picker("Show Focus Budget in", selection: model.binding(\.displayMode)) {
-                ForEach(DisplayMode.allCases) { Text($0.label).tag($0) }
-            }
-            Toggle("Show time left next to the menu bar icon", isOn: model.binding(\.menuBarShowsText))
-        }
-        Section("Shortcuts") {
-            LabeledContent("Toggle Productive Mode") {
-                HStack { Text("Control Option").foregroundStyle(.secondary)
-                    Picker("Key", selection: model.binding(\.hotkeyLetter)) { ForEach(GlobalHotKey.letters, id: \.self) { Text($0).tag($0) } }.labelsHidden().frame(width: 70)
-                }
-            }
-        }
-        Section("Language") {
-            LabeledContent("Language") {
-                Button("Open language settings") {
-                    if let u = URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension") { NSWorkspace.shared.open(u) }
-                }
-            }
-            Text("Focus Budget follows the language you set for it in System Settings.").font(.callout).foregroundStyle(.secondary)
-        }
-    }
-}
+// MARK: - Rows
 
-private struct BudgetTab: View {
-    @Environment(AppModel.self) private var model
-    var body: some View {
-        Section("Daily distraction budget") {
-            MinutesRow(title: "Weekdays", value: model.binding(\.weekdayBudgetMin))
-            MinutesRow(title: "Weekends", value: model.binding(\.weekendBudgetMin))
-            Picker("Counts", selection: model.binding(\.scope)) { ForEach(BudgetScope.allCases) { Text($0.label).tag($0) } }
-            if model.settings.scope == .workHours {
-                DatePicker("Work hours start", selection: minuteBinding(\.workHours.startMinute), displayedComponents: .hourAndMinute)
-                DatePicker("Work hours end", selection: minuteBinding(\.workHours.endMinute), displayedComponents: .hourAndMinute)
-            }
-            Stepper("Day starts at \(String(format: "%02d:00", model.settings.dayStartHour))", value: model.binding(\.dayStartHour), in: 0...8)
-            Text("Late-night work counts to the previous day until then.").font(.callout).foregroundStyle(.secondary)
-        }
-        Section("Extra time") {
-            Stepper("“5 more minutes” \(model.settings.extensionsPerDay) times a day", value: model.binding(\.extensionsPerDay), in: 0...6)
-            Text("Extra minutes still count as distracting time in your stats.").font(.callout).foregroundStyle(.secondary)
-        }
-    }
-
-    private func minuteBinding(_ kp: WritableKeyPath<AppSettings, Int>) -> Binding<Date> {
-        Binding(get: { model.dayCal.date(on: Date(), minuteOfDay: model.settings[keyPath: kp]) },
-                set: { d in let c = Calendar.current.dateComponents([.hour, .minute], from: d); model.update { $0[keyPath: kp] = (c.hour ?? 0) * 60 + (c.minute ?? 0) } })
-    }
-}
-
-private struct MinutesRow: View {
+struct SettingsGroup<Content: View>: View {
     let title: String
-    @Binding var value: Int
+    @ViewBuilder var content: Content
     var body: some View {
-        LabeledContent(title) {
-            HStack {
-                Slider(value: Binding(get: { Double(value) }, set: { value = Int($0) }), in: 5...240, step: 5).frame(width: 200)
-                TextField("", value: $value, format: .number).frame(width: 50).multilineTextAlignment(.trailing)
-                Text("min").foregroundStyle(.secondary)
-                Stepper("", value: $value, in: 5...600, step: 5).labelsHidden()
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.system(size: 15, weight: .semibold)).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct SettingsRow<Control: View>: View {
+    let title: String
+    var detail: String?
+    @ViewBuilder var control: Control
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                    if let detail { Text(detail).font(.system(size: 12)).foregroundStyle(FB.Ink.ink2).fixedSize(horizontal: false, vertical: true) }
+                }
+                Spacer(minLength: 12)
+                control
             }
+            .padding(.vertical, 6).frame(minHeight: 45)
+            Hairline()
         }
     }
 }
 
-private struct NudgesTab: View {
-    @Environment(AppModel.self) private var model
+struct SwitchRow: View {
+    let title: String
+    var detail: String?
+    @Binding var on: Bool
+    var body: some View { SettingsRow(title: title, detail: detail) { Toggle(title, isOn: $on).toggleStyle(InkSwitchOnly()) } }
+}
+
+/// The ink switch without its words, which the row already shows.
+private struct InkSwitchOnly: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Toggle(isOn: configuration.$isOn) { EmptyView() }.toggleStyle(.ink)
+            .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
+    }
+}
+
+struct MenuRow<T: Hashable>: View {
+    let title: String
+    var detail: String?
+    let options: [(T, String)]
+    @Binding var value: T
     var body: some View {
-        Section("How firmly to nudge") {
-            Picker("After the budget runs out", selection: model.binding(\.nudgeLevel)) {
-                ForEach(NudgeLevel.allCases) { Text($0.label).tag($0) }
-            }.pickerStyle(.segmented).disabled(!model.isPro && model.settings.nudgeLevel == .gentle ? false : false)
-            Text(model.settings.nudgeLevel.blurb).font(.callout).foregroundStyle(.secondary)
-            if !model.isPro && model.settings.nudgeLevel != .gentle {
-                Text("Firm and Strict need Pro. Until then, nudges behave as Gentle.").font(.callout).foregroundStyle(.secondary)
-            }
-            LockedNote(feature: .escalation)
-        }
-        Section("When you drift") {
-            LabeledContent("Wait before the banner") {
-                HStack { Slider(value: Binding(get: { Double(model.settings.graceDelaySec) }, set: { v in model.update { $0.graceDelaySec = Int(v) } }), in: 0...120, step: 5).frame(width: 200)
-                    Text("\(model.settings.graceDelaySec) s").monospacedDigit().frame(width: 46, alignment: .trailing) }
-            }
-            Picker("Tone", selection: model.binding(\.tone)) { ForEach(TonePreset.allCases) { Text($0.label).tag($0) } }
-        }
-        Section("Notifications at") {
-            Toggle("50% of the budget", isOn: model.binding(\.notify50))
-            Toggle("80% of the budget", isOn: model.binding(\.notify80))
-            Toggle("100% of the budget", isOn: model.binding(\.notify100))
-        }
-        Section("Stay quiet during") {
-            Toggle("Do Not Disturb and Focus", isOn: model.binding(\.respectDND))
-            if model.settings.respectDND && !model.focusStatusAuthorized {
-                HStack { Text("Allow Focus Budget to see your Focus status.").font(.callout).foregroundStyle(.secondary); Spacer(); Button("Allow") { model.requestFocusStatus() } }
-            }
-            LabeledContent("Presenting apps") {
-                Text(model.settings.presentingBundleIDs.map { model.displayName(bundleID: $0) }.joined(separator: ", ")).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
-            }
-            Text("Nudges are also off during blocks and meetings.").font(.callout).foregroundStyle(.secondary)
+        SettingsRow(title: title, detail: detail) {
+            Picker(title, selection: $value) { ForEach(options, id: \.0) { Text($0.1).tag($0.0) } }.labelsHidden().fixedSize()
         }
     }
+}
+
+struct SegmentRow<T: Hashable>: View {
+    let title: String
+    var detail: String?
+    let options: [(T, String)]
+    @Binding var value: T
+    var body: some View {
+        SettingsRow(title: title, detail: detail) {
+            HStack(spacing: 0) {
+                ForEach(options, id: \.0) { o in
+                    let on = o.0 == value
+                    Button { value = o.0 } label: {
+                        Text(o.1).fontWeight(on ? .semibold : .regular).padding(.horizontal, 13).frame(height: 26)
+                            .background { if on { Capsule().fill(FB.Ink.paperRaised).shadow(color: .black.opacity(0.12), radius: 2, y: 1) } }.contentShape(Capsule())
+                    }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            .padding(3).background(Capsule().fill(FB.Ink.tape))
+        }
+    }
+}
+
+struct RadioRow: View {
+    let title: String
+    let detail: String
+    var note: String?
+    let on: Bool
+    var action: () -> Void
+    var body: some View {
+        VStack(spacing: 0) {
+            Button(action: action) {
+                HStack(spacing: 14) {
+                    Circle().strokeBorder(on ? FB.Ink.ink : FB.Ink.stone, lineWidth: on ? 5 : 1.2).frame(width: 17, height: 17)
+                    VStack(alignment: .leading, spacing: 1) { Text(title).fontWeight(.medium); Text(detail).font(.system(size: 12)).foregroundStyle(FB.Ink.ink2).fixedSize(horizontal: false, vertical: true) }
+                    Spacer(minLength: 8)
+                    if let note { Text(note).foregroundStyle(FB.Ink.ink2) }
+                }
+                .padding(.vertical, 5).frame(minHeight: 48).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+            Hairline()
+        }
+    }
+}
+
+struct InkSlider: View {
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    var step = 5
+    let label: String
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width - 18, x = w * CGFloat(min(value, range.upperBound) - range.lowerBound) / CGFloat(range.upperBound - range.lowerBound)
+            ZStack(alignment: .leading) {
+                Capsule().fill(FB.Ink.tape).frame(height: 5)
+                Capsule().fill(FB.Ink.ink).frame(width: x + 9, height: 5)
+                Circle().fill(FB.Ink.paperRaised).overlay(Circle().strokeBorder(FB.Ink.stone)).frame(width: 18, height: 18).offset(x: x)
+            }
+            .frame(maxHeight: .infinity).contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { set(Double(range.lowerBound) + Double(($0.location.x - 9) / w) * Double(range.upperBound - range.lowerBound)) })
+        }
+        .frame(width: 210, height: 24)
+        .accessibilityElement().accessibilityLabel(label).accessibilityValue("\(value) minutes")
+        .accessibilityAdjustableAction { set(Double(value + ($0 == .increment ? step : -step))) }
+    }
+    private func set(_ v: Double) { value = min(range.upperBound, max(range.lowerBound, Int((v / Double(step)).rounded()) * step)) }
+}
+
+private struct TimePicker: View {
+    let title: String
+    @Binding var minute: Int
+    var body: some View {
+        Picker(title, selection: $minute) {
+            ForEach(Array(Set(stride(from: 0, to: 1440, by: 30)).union([minute])).sorted(), id: \.self) { Text(String(format: "%02d:%02d", $0 / 60, $0 % 60)).tag($0) }
+        }.labelsHidden().fixedSize()
+    }
+}
+struct WorkHoursPickers: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        HStack(spacing: 10) { TimePicker(title: "Work starts", minute: model.binding(\.workHours.startMinute)); Text("to"); TimePicker(title: "Work ends", minute: model.binding(\.workHours.endMinute)) }.fixedSize()
+    }
+}
+
+struct Quiet: View {
+    let text: String
+    init(_ t: String) { text = t }
+    var body: some View { Text(text).foregroundStyle(FB.Ink.ink2).fixedSize(horizontal: false, vertical: true).padding(.top, 10) }
 }
 
 struct LockedNote: View {
     @Environment(AppModel.self) private var model
     let feature: ProFeature
     @State private var show = false
+    var body: some View { ProLockNote(feature: feature, showSheet: $show).sheet(isPresented: $show) { ProSheet(feature: feature) } }
+}
+
+private func openSystem(_ pane: String) { if let u = URL(string: "x-apple.systempreferences:com.apple.\(pane)") { NSWorkspace.shared.open(u) } }
+
+// MARK: - General
+
+private struct GeneralTab: View {
+    @Environment(AppModel.self) private var model
     var body: some View {
-        ProLockNote(feature: feature, showSheet: $show).sheet(isPresented: $show) { ProSheet(feature: feature) }
+        SettingsGroup(title: "Focus Budget") {
+            SwitchRow(title: "Open at login", on: model.binding(\.launchAtLogin))
+            MenuRow(title: "Show in", options: DisplayMode.allCases.map { ($0, $0.label) }, value: model.binding(\.displayMode))
+            SwitchRow(title: "Show minutes left in the menu bar", on: model.binding(\.menuBarShowsText))
+            MenuRow(title: "What you do", detail: "Sorts apps you have not sorted yourself", options: Role.allCases.map { ($0, $0.label) }, value: model.binding(\.role))
+            SettingsRow(title: "Language") { Button("Open System Settings") { openSystem("Localization-Settings.extension") }.buttonStyle(.outline(height: 30)) }
+        }
+        SettingsGroup(title: "Appearance") {
+            SegmentRow(title: "Look", options: AppearanceChoice.allCases.map { ($0, $0.label) }, value: model.binding(\.appearance))
+            MenuRow(title: "Scene", detail: "The islands behind the window", options: SceneChoice.allCases.map { ($0, $0.label) }, value: model.binding(\.scene))
+            MenuRow(title: "Live colour", detail: "Marks what is live or chosen", options: LiveColourChoice.allCases.map { ($0, $0.label) }, value: model.binding(\.liveColour))
+        }
+        SettingsGroup(title: "Shortcuts") {
+            SettingsRow(title: "Productive Mode") {
+                HStack(spacing: 5) {
+                    key("⌃"); key("⌥")
+                    Picker("Letter", selection: model.binding(\.hotkeyLetter)) { ForEach(GlobalHotKey.letters.filter { $0 != "B" && $0 != "H" }, id: \.self) { Text($0).tag($0) } }.labelsHidden().fixedSize()
+                }
+            }
+            SettingsRow(title: "Start a block") { keys("B") }
+            SettingsRow(title: "Hide the character for an hour") { keys("H") }
+            SettingsRow(title: "Press the first button of a reminder") { keys("↩") }
+        }
+    }
+    private func keys(_ last: String) -> some View { HStack(spacing: 5) { key("⌃"); key("⌥"); key(last) }.accessibilityElement(children: .combine) }
+    private func key(_ s: String) -> some View {
+        Text(s).font(.system(size: 12, weight: .semibold)).frame(width: 26, height: 26)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(FB.Ink.paperRaised)).overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(FB.Ink.edge))
     }
 }
 
-private struct TrackingTab: View {
+// MARK: - Budget
+
+private struct BudgetTab: View {
     @Environment(AppModel.self) private var model
-    @State private var newRuleHost = ""
-    @State private var newRuleCategory: ActivityCategory = .productive
     var body: some View {
-        Section("Idle") {
-            Stepper("Pause tracking after \(model.settings.idleThresholdMin) min without input", value: model.binding(\.idleThresholdMin), in: 1...30)
-            Stepper("Ask what it was after \(model.settings.awayPromptMin) min away", value: model.binding(\.awayPromptMin), in: 5...120, step: 5)
-            LabeledContent("Counts as active while idle") {
-                Text(model.settings.countWhileIdleBundleIDs.prefix(4).map { model.displayName(bundleID: $0) }.joined(separator: ", ") + "…").foregroundStyle(.secondary)
-            }
+        SettingsGroup(title: "Distraction budget") {
+            slider("Weekdays", \.weekdayBudgetMin)
+            slider("Weekends", \.weekendBudgetMin)
+            SegmentRow(title: "Counts", detail: "Time outside work hours is shown, but doesn’t use the budget", options: [(BudgetScope.workHours, "In work hours"), (.allDay, "All day")], value: model.binding(\.scope))
+            MenuRow(title: "Starts again at", options: (0...8).map { ($0, String(format: "%02d:00", $0)) }, value: model.binding(\.dayStartHour))
+            MenuRow(title: "Five more minutes", detail: "Extra minutes still count as distracting", options: (0...6).map { ($0, $0 == 0 ? "Never" : $0 == 1 ? "Once a day" : "\($0) times a day") }, value: model.binding(\.extensionsPerDay))
         }
-        Section("Websites") {
-            Toggle("Track the website host in browsers", isOn: Binding(get: { model.settings.websiteTracking }, set: { on in
-                if on { model.startTrial() }
-                model.update { $0.websiteTracking = on }
-            })).disabled(!model.isPro && model.entitlements.status != .free)
-            Text("Only the host, such as youtube.com, is read. Each browser asks for permission once.").font(.callout).foregroundStyle(.secondary)
-            LockedNote(feature: .websiteTracking)
+        SettingsGroup(title: "Work hours") {
+            SettingsRow(title: "Monday to Friday") { WorkHoursPickers() }
+            SwitchRow(title: "Turn on Productive Mode in work hours", on: model.binding(\.modeInWorkHours))
+            SwitchRow(title: "Record only in work hours", on: model.binding(\.trackingScheduleOnly))
         }
-        Section("Schedule") {
-            Toggle("Track only on chosen days and hours", isOn: model.binding(\.trackingScheduleOnly))
-            if model.settings.trackingScheduleOnly {
-                HStack {
-                    ForEach(1...7, id: \.self) { d in
-                        Toggle(Calendar.current.shortWeekdaySymbols[d - 1], isOn: Binding(get: { model.settings.trackingWeekdays.contains(d) }, set: { on in
-                            model.update { if on { $0.trackingWeekdays.append(d) } else { $0.trackingWeekdays.removeAll { $0 == d } } }
-                        })).toggleStyle(.button)
-                    }
+        SettingsGroup(title: "Time away") {
+            MenuRow(title: "Pause when I’m idle for", options: [1, 2, 3, 5, 10, 15, 30].map { ($0, $0 == 1 ? "1 minute" : "\($0) minutes") }, value: model.binding(\.idleThresholdMin))
+            MenuRow(title: "Ask what I was doing after", options: [5, 10, 15, 30, 60, 120].map { ($0, "\($0) minutes") }, value: model.binding(\.awayPromptMin))
+            Quiet("Video players and calls count as active while you watch: \(ChartWords.list(model.settings.countWhileIdleBundleIDs.prefix(4).map { model.displayName(bundleID: $0) })) and others.")
+        }
+    }
+    private func slider(_ t: String, _ kp: WritableKeyPath<AppSettings, Int>) -> some View {
+        SettingsRow(title: t) { InkSlider(value: model.binding(kp), range: 0...180, label: t); Text("\(model.settings[keyPath: kp]) min").fontWeight(.semibold).monospacedDigit().frame(width: 64, alignment: .trailing) }
+    }
+}
+
+// MARK: - Reminders
+
+private struct RemindersTab: View {
+    @Environment(AppModel.self) private var model
+    @State private var pro = false
+    var body: some View {
+        let budget = model.settings.weekdayBudgetMin
+        SettingsGroup(title: "When the budget runs out") {
+            ForEach(NudgeLevel.allCases) { l in
+                RadioRow(title: l.label, detail: l.words, note: l.isPro && model.entitlements.status != .pro ? "Pro" : nil, on: model.effectiveLevel == l) {
+                    if l.isPro && !model.isPro { pro = true } else { model.update { $0.nudgeLevel = l } }
                 }
-                Text("Hours follow your work hours in the Budget tab.").font(.callout).foregroundStyle(.secondary)
             }
         }
-        Section("Starting profile") {
-            Picker("Role", selection: model.binding(\.role)) { ForEach(Role.allCases) { Text($0.label).tag($0) } }
-            Text(model.settings.role.blurb).font(.callout).foregroundStyle(.secondary)
+        .sheet(isPresented: $pro) { ProSheet(feature: .escalation) }
+        SettingsGroup(title: "Along the way") {
+            MenuRow(title: "Remind me when I drift, after", options: [0, 5, 15, 30, 60, 120].map { ($0, $0 == 0 ? "No wait" : $0 < 60 ? "\($0) seconds" : $0 == 60 ? "1 minute" : "2 minutes") }, value: model.binding(\.graceDelaySec))
+            MenuRow(title: "Tone", options: TonePreset.allCases.map { ($0, $0.label) }, value: model.binding(\.tone))
+            SwitchRow(title: "Halfway, \(budget / 2) minutes used", on: model.binding(\.notify50))
+            SwitchRow(title: "Nearly there, \(budget * 8 / 10) minutes used", on: model.binding(\.notify80))
+            SwitchRow(title: "Suggest a break after 90 minutes", on: model.binding(\.breakReminders))
+            SwitchRow(title: "Suggest something on Today", detail: "A stretch, some water, a walk or the next task", on: model.binding(\.activityCorner))
+            SwitchRow(title: "Tell me when the week is ready", on: model.binding(\.weeklyReview))
         }
-        Section("Never recorded") {
-            if model.settings.excludedBundleIDs.isEmpty && model.settings.excludedHosts.isEmpty {
-                Text("Nothing is excluded. Add a password manager or a banking site if you want it never recorded.").font(.callout).foregroundStyle(.secondary)
+        SettingsGroup(title: "Quiet") {
+            SwitchRow(title: "Stay quiet in Do Not Disturb", on: model.binding(\.respectDND))
+            if model.settings.respectDND && !model.focusStatusAuthorized {
+                SettingsRow(title: "Focus status", detail: "macOS asks before Focus Budget may see it") { Button("Allow") { model.requestFocusStatus() }.buttonStyle(.outline(height: 30)) }
             }
-            ForEach(model.settings.excludedBundleIDs + model.settings.excludedHosts, id: \.self) { key in
-                HStack { Text(model.displayName(bundleID: key, host: key.contains(".") && !key.hasPrefix("com.") ? key : nil)); Spacer()
-                    Button("Remove") { model.update { $0.excludedBundleIDs.removeAll { $0 == key }; $0.excludedHosts.removeAll { $0 == key } } }.buttonStyle(.plain).foregroundStyle(Color.accentColor) }
-            }
-            HStack {
-                TextField("Site host, such as bank.example", text: $newRuleHost).textFieldStyle(.roundedBorder)
-                Button("Exclude") { let h = newRuleHost.trimmingCharacters(in: .whitespaces).lowercased(); if !h.isEmpty { model.update { $0.excludedHosts.append(h) }; newRuleHost = "" } }
-            }
-        }
-        Section("Your rules") {
-            if model.rules.isEmpty { Text("Categories you change are listed here.").font(.callout).foregroundStyle(.secondary) }
-            ForEach(model.rules) { r in
-                HStack { Text(r.kind == .app ? model.displayName(bundleID: r.pattern) : r.pattern); Spacer(); Text(r.category.label).foregroundStyle(.secondary)
-                    Button("Remove") { model.removeRule(r) }.buttonStyle(.plain).foregroundStyle(Color.accentColor) }
-            }
-            HStack {
-                TextField("Site host", text: $newRuleHost).textFieldStyle(.roundedBorder)
-                Picker("", selection: $newRuleCategory) { ForEach(ActivityCategory.allCases.filter { $0 != .offline }) { Text($0.label).tag($0) } }.labelsHidden().frame(width: 130)
-                Button("Add rule") { let h = newRuleHost.trimmingCharacters(in: .whitespaces).lowercased(); if !h.isEmpty { model.setRule(ClassificationRule(kind: .host, pattern: h, category: newRuleCategory), applyToHistory: false); newRuleHost = "" } }
-            }
+            SwitchRow(title: "Stay quiet while I present", detail: "Keynote and PowerPoint in front",
+                      on: Binding(get: { !model.settings.presentingBundleIDs.isEmpty }, set: { on in model.update { $0.presentingBundleIDs = on ? AppSettings().presentingBundleIDs : [] } }))
+            Quiet("Blocks and meetings are always quiet.")
         }
     }
 }
 
-private struct PlanTab: View {
-    @Environment(AppModel.self) private var model
-    @State private var keyword = ""
-    @State private var template = "gym"
-    @State private var proSheet = false
-    var body: some View {
-        Section("Calendar") {
-            Text("Read-only. Focus Budget looks at your calendar to find free stretches and to know when you are in a meeting. Event titles are used while you look at them and are never stored.")
-                .font(.callout).foregroundStyle(.secondary)
-            if model.settings.calendarEnabled {
-                if model.calendarAccess == .granted || model.demo {
-                    let cals = model.demo ? [PlanService.Source(id: "demo-work", title: "Work", account: "iCloud"), .init(id: "demo-personal", title: "Personal", account: "iCloud")] : model.planService.calendars()
-                    ForEach(cals) { c in
-                        Toggle("\(c.title) (\(c.account))", isOn: Binding(get: { model.settings.calendarIDs.contains(c.id) }, set: { on in
-                            model.update { if on { $0.calendarIDs.append(c.id) } else { $0.calendarIDs.removeAll { $0 == c.id } } }
-                        }))
-                    }
-                    ForEach(model.settings.calendarIDs.filter { id in !cals.contains { $0.id == id } }, id: \.self) { _ in
-                        HStack { Text("Not found").foregroundStyle(.secondary) }
-                    }
-                } else {
-                    HStack { Text("Calendar access is off").foregroundStyle(.secondary); Spacer(); Button("Open System Settings") { PlanService.openPrivacySettings(calendar: true) } }
-                }
-                Button("Turn off Calendar") { model.disconnectCalendar() }
-            } else {
-                HStack {
-                    Text("Calendar is off").foregroundStyle(.secondary); Spacer()
-                    Button("Connect Calendar") {
-                        if model.isPro || model.entitlements.status == .free { model.startTrialIfFirstProUse(); Task { await model.connectCalendar() } } else { proSheet = true }
-                    }
-                }
-            }
-            LockedNote(feature: .todayPlan)
+extension NudgeLevel {
+    var words: String {
+        switch self {
+        case .gentle: "Tells you once"
+        case .firm: "Comes back every 2 minutes while you’re on a distracting app"
+        case .strict: "Hides the distracting app"
         }
-        if model.settings.calendarEnabled {
-            Section("Focus windows") {
-                Stepper("At least \(model.settings.windowMinLenMin) minutes", value: model.binding(\.windowMinLenMin), in: 20...120, step: 5)
-                Stepper("\(model.settings.bufferMin) minutes before and after meetings", value: model.binding(\.bufferMin), in: 0...20)
-                Toggle("Turn on Productive Mode when a protected window starts", isOn: model.binding(\.autoProductiveMode))
-                Toggle("Treat tentative events as busy", isOn: model.binding(\.treatTentativeAsBusy))
-                Toggle("Scale the budget down on days full of meetings", isOn: model.binding(\.meetingAwareBudget))
-                Text("The budget never goes below half of the number you set.").font(.callout).foregroundStyle(.secondary)
-            }
-            Section("Events that start a block") {
-                ForEach(model.calendarRules) { r in
-                    HStack { Text("“\(r.keyword)”"); Text("starts").foregroundStyle(.secondary); Text(model.templates.first { $0.id == r.templateID }?.name ?? "Block"); Spacer()
-                        Button("Remove") { removeRule(r) }.buttonStyle(.plain).foregroundStyle(Color.accentColor) }
-                }
-                HStack {
-                    TextField("Keyword, such as Gym", text: $keyword).textFieldStyle(.roundedBorder)
-                    Picker("", selection: $template) { ForEach(model.templates) { Text($0.name).tag($0.id) } }.labelsHidden().frame(width: 120)
-                    Button("Add") { addRule() }.disabled(keyword.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-                Text("Only the keyword is saved, never the event title.").font(.callout).foregroundStyle(.secondary)
-            }
-        }
-        Section("Reminders") {
-            Text("Read-only by default. Pick up to three reminders for today to name the task you return to.").font(.callout).foregroundStyle(.secondary)
-            if model.settings.remindersEnabled {
-                if model.remindersAccess == .granted || model.demo {
-                    let lists = model.demo ? [PlanService.Source(id: "demo-list", title: "Work", account: "iCloud")] : model.planService.reminderLists()
-                    ForEach(lists) { l in
-                        Toggle("\(l.title) (\(l.account))", isOn: Binding(get: { model.settings.listIDs.contains(l.id) }, set: { on in
-                            model.update { if on { $0.listIDs.append(l.id) } else { $0.listIDs.removeAll { $0 == l.id } } }
-                        }))
-                    }
-                } else {
-                    HStack { Text("Reminders access is off").foregroundStyle(.secondary); Spacer(); Button("Open System Settings") { PlanService.openPrivacySettings(calendar: false) } }
-                }
-                Toggle("Let me mark a task done from the focus list", isOn: model.binding(\.markDoneEnabled))
-                Text("This is the one thing Focus Budget can change in Reminders.").font(.callout).foregroundStyle(.secondary)
-                Button("Turn off Reminders") { model.disconnectReminders() }
-            } else {
-                HStack {
-                    Text("Reminders is off").foregroundStyle(.secondary); Spacer()
-                    Button("Connect Reminders") {
-                        if model.isPro || model.entitlements.status == .free { model.startTrialIfFirstProUse(); Task { await model.connectReminders() } } else { proSheet = true }
-                    }
-                }
-            }
-        }
-        .sheet(isPresented: $proSheet) { ProSheet(feature: .todayPlan) }
-    }
-
-    private func addRule() {
-        let k = keyword.trimmingCharacters(in: .whitespaces)
-        try? model.store.saveCalendarRules(model.calendarRules + [CalendarRule(keyword: k, templateID: template)])
-        model.reloadCalendarRules(); keyword = ""
-    }
-    private func removeRule(_ r: CalendarRule) {
-        try? model.store.saveCalendarRules(model.calendarRules.filter { $0.id != r.id }); model.reloadCalendarRules()
     }
 }
 
-private struct PlayfulTab: View {
+// MARK: - Crew
+
+private struct CrewTab: View {
     @Environment(AppModel.self) private var model
+    @State private var making = false
+    @State private var pro = false
     @State private var confirmReset = false
+
     var body: some View {
-        Section("Companion, coins and journey") {
-            Toggle("Playful layer", isOn: Binding(get: { model.settings.playfulEnabled }, set: { on in
-                if on { model.startTrial() }
-                model.update { $0.playfulEnabled = on; if on && $0.companion == .none { $0.companion = .pip } }
-            })).disabled(!model.isPro && model.entitlements.status != .free)
-            Text("Rewards come only from real work and healthy habits. Opening the app earns nothing. Turning this off hides everything and keeps your progress.")
-                .font(.callout).foregroundStyle(.secondary)
-            LockedNote(feature: .playfulLayer)
-        }
-        if model.settings.playfulEnabled {
-            Section("Look") {
-                Picker("Companion", selection: model.binding(\.companion)) {
-                    ForEach(CompanionCharacter.allCases) { c in Text(c.label).tag(c) }
+        let s = model.settings
+        VStack(spacing: 0) {
+            HStack(alignment: .bottom, spacing: 26) {
+                ForEach(CrewMember.allCases) { m in
+                    let on = s.crewOn && s.crewLook.member == m, size: CGFloat = on ? 150 : 128
+                    Button { model.chooseCrew(m) } label: {
+                        CrewView(act: .gesture(on ? .wave : .stand), look: on ? nil : m.look, still: !on).frame(width: size, height: size).frame(width: 74).opacity(on ? 1 : 0.55)
+                    }
+                    .buttonStyle(.plain).accessibilityLabel(m.name).accessibilityAddTraits(on ? .isSelected : [])
                 }
-                TextField("Name", text: model.binding(\.companionName))
-                Toggle("Reduce playful UI", isOn: model.binding(\.reducePlayful))
-                Text("Hides the companion, coin counter and chest dots. Your stats stay the same.").font(.callout).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(s.crewOn ? s.crewLook.name : "No character").font(.system(size: 20, weight: .semibold))
+                    if s.crewOn {
+                        Button("Change the look") { making = true }.buttonStyle(.inkLink)
+                        Button("No character") { model.update { $0.crewOn = false } }.buttonStyle(.quietLink)
+                    } else { Text("Pick one to bring it back.").foregroundStyle(FB.Ink.ink2) }
+                }
+                .padding(.bottom, 14)
+                Spacer(minLength: 0)
             }
-            Section("Quiet by default") {
-                Toggle("Tell me when the weekly chest is ready", isOn: model.binding(\.rewardNotifications))
-                Toggle("Soft sounds for chests and quests", isOn: model.binding(\.rewardSounds))
-            }
-            Section("Progress") {
-                Button("Reset coins, items and badges…", role: .destructive) { confirmReset = true }
-                Text("This is separate from deleting your activity history, which never touches coins or items.").font(.callout).foregroundStyle(.secondary)
+            Rectangle().fill(FB.Ink.ink).frame(height: 1.6)
+        }
+        .sheet(isPresented: $making) { MakeCharacterView { making = false } }
+        .sheet(isPresented: $pro) { ProSheet(feature: .playfulLayer) }
+        SettingsGroup(title: "On the desktop") {
+            MenuRow(title: "Where it can go", detail: s.crewRange.blurb, options: CrewRange.allCases.map { ($0, $0.label + ($0 == .roam && !model.isPro ? " (Pro)" : "")) }, value: proOnly(\.crewRange) { $0 == .roam })
+            SegmentRow(title: "Size", options: [(72, "Small"), (96, "Medium"), (128, "Large")], value: model.binding(\.crewSize))
+            SegmentRow(title: "Temperament", detail: model.isPro ? nil : "Part of Pro", options: Temperament.allCases.map { ($0, $0.label) }, value: proOnly(\.temperament) { $0 != .calm })
+        }
+        .disabled(!s.crewOn).opacity(s.crewOn ? 1 : 0.5)
+        SettingsGroup(title: "What it tells you") {
+            topics("Budget and drifting", [.drift, .budget])
+            topics("Meetings", [.meetings])
+            topics("Tasks and blocks", [.tasks, .blocks])
+            topics("Breaks", [.breaks])
+            Quiet("What you switch off here still reaches you as a card or a notification.")
+        }
+        .disabled(!s.crewOn).opacity(s.crewOn ? 1 : 0.5)
+        SettingsGroup(title: "Coins and the Journey") {
+            SwitchRow(title: "Earn coins and walk the Journey", detail: "Only real work and breaks count. Coins only change how things look. Part of Pro",
+                      on: Binding(get: { model.playfulOn }, set: { on in
+                          if on && !model.isPro && model.entitlements.status != .free { pro = true; return }
+                          if on { model.startTrial() }
+                          model.update { $0.playfulEnabled = on }
+                      }))
+            if model.playfulOn {
+                SwitchRow(title: "Tell me when a chest is ready", on: model.binding(\.rewardNotifications))
+                SettingsRow(title: "Start over", detail: "Coins, things, badges and the walk") { Button("Reset…") { confirmReset = true }.buttonStyle(.outline(height: 30)) }
             }
         }
-        EmptyView()
-            .confirmationDialog("Reset the playful layer?", isPresented: $confirmReset, titleVisibility: .visible) {
-                Button("Reset", role: .destructive) { model.resetPlayful() }
-                Button("Cancel", role: .cancel) {}
-            } message: { Text("Coins, items, badges and your journey go back to the start.") }
+        .confirmationDialog("Start the Journey over?", isPresented: $confirmReset, titleVisibility: .visible) {
+            Button("Reset", role: .destructive) { model.resetPlayful() }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Coins, things, badges and the walk go back to the start. Your history stays.") }
+    }
+
+    private func proOnly<T>(_ kp: WritableKeyPath<AppSettings, T>, _ needs: @escaping (T) -> Bool) -> Binding<T> {
+        Binding(get: { model.settings[keyPath: kp] }, set: { v in if needs(v) && !model.isPro { pro = true } else { model.update { $0[keyPath: kp] = v } } })
+    }
+    private func topics(_ title: String, _ list: [CrewTopic]) -> some View {
+        SwitchRow(title: title, on: Binding(get: { list.allSatisfy(model.settings.crewTopics.contains) },
+                                            set: { on in model.update { s in s.crewTopics.removeAll(where: list.contains); if on { s.crewTopics += list } } }))
     }
 }
 
-private struct AppearanceTab: View {
-    @Environment(AppModel.self) private var model
-    var body: some View {
-        Section("Appearance") {
-            Picker("Appearance", selection: model.binding(\.appearance)) { ForEach(AppearanceChoice.allCases) { Text($0.label).tag($0) } }.pickerStyle(.segmented)
-            Picker("Accent colour", selection: model.binding(\.accent)) {
-                ForEach(AccentChoice.allCases) { a in
-                    HStack { if let c = a.color { Circle().fill(c).frame(width: 10, height: 10) }; Text(a == .system ? "System" : a.label) }.tag(a)
-                }
-            }
-            Text("Chart colours stay fixed whatever accent you pick, so blue is always productive time.").font(.callout).foregroundStyle(.secondary)
-        }
-    }
-}
+// MARK: - Privacy
 
 private struct PrivacyTab: View {
     @Environment(AppModel.self) private var model
-    @State private var confirmAll = false
-    @State private var rangeFrom = Calendar.current.date(byAdding: .day, value: -7, to: Date())!
-    @State private var rangeTo = Date()
-    @State private var confirmRange = false
+    @State private var notifications: UNAuthorizationStatus = .notDetermined
+    @State private var pro: ProFeature?
+    @State private var showExcluded = false
+    @State private var showRules = false
+    @State private var showDelete = false
     @State private var exportDone: String?
+
     var body: some View {
-        Section("Nothing leaves your Mac") {
-            Text("Focus Budget makes no network connections about your data and has no account. To check, watch it in Activity Monitor’s Network tab or a network monitor such as Little Snitch.")
-                .fixedSize(horizontal: false, vertical: true)
-            Text("Window titles, page contents, keystrokes and screenshots are never read.").foregroundStyle(.secondary)
-        }
-        Section("Store less") {
-            Toggle("Never store website hosts", isOn: model.binding(\.neverStoreHosts))
-            Toggle("Store only category totals, not which app", isOn: model.binding(\.neverStoreAppDetail))
-            Picker("Keep detailed history for", selection: model.binding(\.retentionDays)) {
-                Text("30 days").tag(30); Text("90 days").tag(90); Text("1 year").tag(365); Text("Forever").tag(0)
+        let s = model.settings
+        Text("Everything stays on this Mac.").font(.system(size: 22, weight: .semibold))
+        SettingsGroup(title: "What it may see") {
+            SettingsRow(title: "Apps you use", detail: s.neverStoreAppDetail ? "Only the category is kept" : "Name and time only") { Text("Always on").foregroundStyle(FB.Ink.ink2) }
+            SwitchRow(title: "Websites", detail: model.browserAccessDenied ? "A browser said no. Allow it under Automation in System Settings" : "The site, never the page. Each browser asks once",
+                      on: Binding(get: { s.websiteTracking && model.isPro }, set: { on in
+                          if on && !model.isPro && model.entitlements.status != .free { pro = .websiteTracking; return }
+                          if on { model.startTrial() }
+                          model.update { $0.websiteTracking = on }
+                      }))
+            planRow("Calendar", on: s.calendarEnabled, access: model.calendarAccess, calendar: true)
+            planRow("Reminders", on: s.remindersEnabled, access: model.remindersAccess, calendar: false)
+            SettingsRow(title: "Notifications", detail: notifications == .authorized || notifications == .provisional ? "On" : notifications == .denied ? "Off in System Settings" : "Not asked yet") {
+                if notifications == .notDetermined { Button("Allow") { Task { _ = await model.notifier.requestAuthorization(); notifications = await model.notifier.status() } }.buttonStyle(.outline(height: 30)) }
+                else { Button("Open System Settings") { openSystem("Notifications-Settings.extension") }.buttonStyle(.outline(height: 30)) }
             }
-            Text("Daily summaries are kept forever.").font(.callout).foregroundStyle(.secondary)
         }
-        Section("Export") {
-            Button("Export daily summaries and activity…") { export() }
-            if let exportDone { Text(exportDone).font(.callout).foregroundStyle(.secondary) }
+        .task { notifications = await model.notifier.status() }
+        .sheet(item: $pro) { ProSheet(feature: $0) }
+        if model.isPro, s.calendarEnabled || s.remindersEnabled { PlanSettings() }
+        SettingsGroup(title: "What it keeps") {
+            MenuRow(title: "Detailed history", detail: "Daily totals are kept for good", options: [(30, "30 days"), (90, "90 days"), (365, "1 year"), (0, "For good")], value: model.binding(\.retentionDays))
+            SwitchRow(title: "Keep only categories", detail: "Leaves out which app or site it was", on: Binding(get: { s.neverStoreAppDetail }, set: { on in model.update { $0.neverStoreAppDetail = on; $0.neverStoreHosts = on } }))
+            SettingsRow(title: "Never record these") { Button(excludedCount) { showExcluded = true }.buttonStyle(.outline(height: 30)) }
+            SettingsRow(title: "Your own sorting") { Button(model.rules.count == 1 ? "1 rule" : "\(model.rules.count) rules") { showRules = true }.buttonStyle(.outline(height: 30)) }
         }
-        Section("Delete") {
-            DatePicker("From", selection: $rangeFrom, displayedComponents: .date)
-            DatePicker("To", selection: $rangeTo, displayedComponents: .date)
-            Button("Delete this date range…", role: .destructive) { confirmRange = true }
-            Button("Delete all tracked data…", role: .destructive) { confirmAll = true }
-            Text("Coins, items and badges are not removed.").font(.callout).foregroundStyle(.secondary)
+        .sheet(isPresented: $showExcluded) { ExcludedSheet() }
+        .sheet(isPresented: $showRules) { RulesSheet() }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button("Export my data") { export() }.buttonStyle(.outline)
+                Spacer()
+                Button("Delete data…") { showDelete = true }.buttonStyle(.outline)
+            }
+            if let exportDone { Text(exportDone).foregroundStyle(FB.Ink.ink2) }
         }
-        EmptyView()
-            .confirmationDialog("Delete all tracked data?", isPresented: $confirmAll, titleVisibility: .visible) {
-                Button("Delete everything", role: .destructive) { model.deleteAllData() }
-                Button("Cancel", role: .cancel) {}
-            } message: { Text("This removes every recorded activity, block and summary. It cannot be undone.") }
-            .confirmationDialog("Delete this date range?", isPresented: $confirmRange, titleVisibility: .visible) {
-                Button("Delete", role: .destructive) { model.deleteData(from: Calendar.current.startOfDay(for: rangeFrom), to: Calendar.current.startOfDay(for: rangeTo).addingTimeInterval(86_400)) }
-                Button("Cancel", role: .cancel) {}
-            } message: { Text("Activity in that range is removed. It cannot be undone.") }
+        .sheet(isPresented: $showDelete) { DeleteSheet() }
+    }
+
+    private var excludedCount: String { let n = model.settings.excludedBundleIDs.count + model.settings.excludedHosts.count; return n == 0 ? "None yet" : n == 1 ? "1 item" : "\(n) items" }
+
+    private func planRow(_ name: String, on: Bool, access: PlanService.Access, calendar: Bool) -> some View {
+        SwitchRow(title: name, detail: on && access == .denied && !model.demo ? "Off in System Settings" : "Read-only. Titles are never stored",
+                  on: Binding(get: { on && model.isPro }, set: { want in
+                      if !want { calendar ? model.disconnectCalendar() : model.disconnectReminders(); return }
+                      if !model.isPro && model.entitlements.status != .free { pro = .todayPlan; return }
+                      Task { calendar ? await model.connectCalendar() : await model.connectReminders() }
+                  }))
     }
 
     private func export() {
@@ -466,78 +481,164 @@ private struct PrivacyTab: View {
     }
 }
 
-private struct PermissionsTab: View {
+private struct PlanSettings: View {
     @Environment(AppModel.self) private var model
-    @State private var notifStatus: UNAuthorizationStatus = .notDetermined
+    @State private var keyword = ""
+    @State private var template = "gym"
     var body: some View {
-        Section {
-            row("Notifications", why: "Budget alerts and the end of a block.", state: notifText) {
-                Button(notifStatus == .notDetermined ? "Allow" : "Open System Settings") {
-                    if notifStatus == .notDetermined { Task { _ = await model.notifier.requestAuthorization(); notifStatus = await model.notifier.status() } }
-                    else if let u = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") { NSWorkspace.shared.open(u) }
+        let s = model.settings
+        if s.calendarEnabled {
+            SettingsGroup(title: "Calendar") {
+                let cals = model.demo ? [PlanService.Source(id: "demo-work", title: "Work", account: "iCloud"), .init(id: "demo-personal", title: "Personal", account: "iCloud")] : model.planService.calendars()
+                ForEach(cals) { c in member(c, \.calendarIDs) }
+                MenuRow(title: "Shortest focus window", options: [20, 30, 45, 60, 90, 120].map { ($0, "\($0) minutes") }, value: model.binding(\.windowMinLenMin))
+                MenuRow(title: "Room around meetings", options: [0, 5, 10, 15, 20].map { ($0, $0 == 0 ? "None" : "\($0) minutes") }, value: model.binding(\.bufferMin))
+                SwitchRow(title: "Turn on Productive Mode in a protected window", on: model.binding(\.autoProductiveMode))
+                SwitchRow(title: "Tentative events count as busy", on: model.binding(\.treatTentativeAsBusy))
+                SwitchRow(title: "A smaller budget on days full of meetings", detail: "Never below half", on: model.binding(\.meetingAwareBudget))
+            }
+            SettingsGroup(title: "Events that start a block") {
+                ForEach(model.calendarRules) { r in
+                    SettingsRow(title: "“\(r.keyword)” starts \(model.templates.first { $0.id == r.templateID }?.name ?? "a block")") { Button("Remove") { removeRule(r) }.buttonStyle(.quietLink) }
                 }
+                HStack {
+                    TextField("A word in the title, such as Gym", text: $keyword).textFieldStyle(.roundedBorder)
+                    Picker("Block", selection: $template) { ForEach(model.templates) { Text($0.name).tag($0.id) } }.labelsHidden().fixedSize()
+                    Button("Add") { addRule() }.buttonStyle(.outline(height: 28)).disabled(keyword.trimmingCharacters(in: .whitespaces).isEmpty)
+                }.padding(.top, 10)
+                Quiet("Only the word is kept, never the event title.")
             }
-            row("Browser access (Automation)", why: "Reads the website host in the front tab. Only if you turn on website tracking.", state: model.settings.websiteTracking ? (model.browserAccessDenied ? "Denied" : "On") : "Not needed") {
-                Button("Open System Settings") { PlanService.openAutomationSettings() }
-            }
-            row("Calendars", why: "Finds focus windows and meetings. Read-only.", state: accessText(model.calendarAccess)) {
-                Button("Open System Settings") { PlanService.openPrivacySettings(calendar: true) }
-            }
-            row("Reminders", why: "Lets you pick today’s tasks. Read-only unless you allow mark-done.", state: accessText(model.remindersAccess)) {
-                Button("Open System Settings") { PlanService.openPrivacySettings(calendar: false) }
-            }
-            row("Focus status", why: "Stays quiet while Do Not Disturb is on.", state: model.focusStatusAuthorized ? "Allowed" : "Not allowed") {
-                Button("Allow") { model.requestFocusStatus() }
-            }
-            row("Accessibility", why: "Only needed for window-title rules. Not used in this version and never asked during setup.", state: "Not needed") { EmptyView() }
         }
-        .task { notifStatus = await model.notifier.status(); model.refreshAuthorization() }
-    }
-
-    private var notifText: String {
-        switch notifStatus { case .authorized, .provisional, .ephemeral: "Allowed"; case .denied: "Denied"; default: "Not asked" }
-    }
-    private func accessText(_ a: PlanService.Access) -> String { switch a { case .granted: "Allowed"; case .denied: "Off"; case .notDetermined: "Not asked" } }
-
-    private func row<B: View>(_ title: String, why: String, state: String, @ViewBuilder button: () -> B) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) { Text(title).fontWeight(.medium); Text(why).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-            Spacer()
-            Text(state).foregroundStyle(.secondary)
-            button()
+        if s.remindersEnabled {
+            SettingsGroup(title: "Reminders") {
+                let lists = model.demo ? [PlanService.Source(id: "demo-list", title: "Work", account: "iCloud")] : model.planService.reminderLists()
+                ForEach(lists) { l in member(l, \.listIDs) }
+                SwitchRow(title: "Let me mark a task done", detail: "The one thing Focus Budget can change in Reminders", on: model.binding(\.markDoneEnabled))
+            }
         }
+    }
+    private func member(_ c: PlanService.Source, _ kp: WritableKeyPath<AppSettings, [String]>) -> some View {
+        SwitchRow(title: c.title, detail: c.account, on: Binding(get: { model.settings[keyPath: kp].contains(c.id) }, set: { on in model.update { $0[keyPath: kp].removeAll { $0 == c.id }; if on { $0[keyPath: kp].append(c.id) } } }))
+    }
+    private func addRule() {
+        let k = keyword.trimmingCharacters(in: .whitespaces)
+        try? model.store.saveCalendarRules(model.calendarRules + [CalendarRule(keyword: k, templateID: template)])
+        model.reloadCalendarRules(); keyword = ""
+    }
+    private func removeRule(_ r: CalendarRule) {
+        try? model.store.saveCalendarRules(model.calendarRules.filter { $0.id != r.id }); model.reloadCalendarRules()
     }
 }
+
+
+private struct ExcludedSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var host = ""
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Never record these").font(.system(size: 17, weight: .semibold))
+            Text("A password manager or your bank, for example. You can also exclude an app from its menu in Apps & Sites.").foregroundStyle(FB.Ink.ink2).fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(model.settings.excludedBundleIDs, id: \.self) { b in SettingsRow(title: model.displayName(bundleID: b)) { Button("Remove") { model.update { $0.excludedBundleIDs.removeAll { $0 == b } } }.buttonStyle(.quietLink) } }
+                    ForEach(model.settings.excludedHosts, id: \.self) { h in SettingsRow(title: h) { Button("Remove") { model.update { $0.excludedHosts.removeAll { $0 == h } } }.buttonStyle(.quietLink) } }
+                }
+            }.frame(height: 180)
+            HStack {
+                TextField("Site, such as bank.example", text: $host).textFieldStyle(.roundedBorder)
+                Button("Add site") { let h = host.trimmingCharacters(in: .whitespaces).lowercased(); if !h.isEmpty { model.update { if !$0.excludedHosts.contains(h) { $0.excludedHosts.append(h) } }; host = "" } }.buttonStyle(.outline(height: 28))
+            }
+            HStack { Spacer(); Button("Done") { dismiss() }.buttonStyle(.ink).keyboardShortcut(.defaultAction) }
+        }
+        .padding(24).frame(width: 440).background(FB.Ink.paper)
+    }
+}
+
+private struct RulesSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var host = ""
+    @State private var category = ActivityCategory.productive
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Your own sorting").font(.system(size: 17, weight: .semibold))
+            if model.rules.isEmpty { Text("Categories you change are listed here.").foregroundStyle(FB.Ink.ink2) }
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(model.rules) { r in
+                        SettingsRow(title: r.kind == .app ? model.displayName(bundleID: r.pattern) : r.pattern, detail: r.category.label) { Button("Remove") { model.removeRule(r) }.buttonStyle(.quietLink) }
+                    }
+                }
+            }.frame(height: 220)
+            HStack {
+                TextField("Site", text: $host).textFieldStyle(.roundedBorder)
+                Picker("Category", selection: $category) { ForEach([ActivityCategory.productive, .neutral, .distracting]) { Text($0.label).tag($0) } }.labelsHidden().fixedSize()
+                Button("Add") { let h = host.trimmingCharacters(in: .whitespaces).lowercased(); if !h.isEmpty { model.setRule(ClassificationRule(kind: .host, pattern: h, category: category), applyToHistory: false); host = "" } }.buttonStyle(.outline(height: 28))
+            }
+            HStack { Spacer(); Button("Done") { dismiss() }.buttonStyle(.ink).keyboardShortcut(.defaultAction) }
+        }
+        .padding(24).frame(width: 440).background(FB.Ink.paper)
+    }
+}
+
+private struct DeleteSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var from = Calendar.current.date(byAdding: .day, value: -7, to: Date())!
+    @State private var to = Date()
+    @State private var asking: Bool?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Delete data").font(.system(size: 17, weight: .semibold))
+            DatePicker("From", selection: $from, displayedComponents: .date)
+            DatePicker("To", selection: $to, displayedComponents: .date)
+            Text("Coins and things are not removed.").foregroundStyle(FB.Ink.ink2)
+            HStack {
+                Button("Delete everything…") { asking = true }.buttonStyle(.outline)
+                Spacer()
+                Button("Cancel") { dismiss() }.buttonStyle(.outline).keyboardShortcut(.cancelAction)
+                Button("Delete these days…") { asking = false }.buttonStyle(.ink).disabled(from > to)
+            }.padding(.top, 8)
+        }
+        .padding(24).frame(width: 460).background(FB.Ink.paper)
+        .confirmationDialog(asking == true ? "Delete everything?" : "Delete these days?", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                if asking == true { model.deleteAllData() } else { model.deleteData(from: Calendar.current.startOfDay(for: from), to: Calendar.current.startOfDay(for: to).addingTimeInterval(86_400)) }
+                dismiss()
+            }
+            Button("Cancel", role: .cancel) { asking = nil }
+        } message: { Text(asking == true ? "Every recorded activity, block and total goes. It cannot be undone." : "What was recorded on those days goes. It cannot be undone.") }
+    }
+}
+
+// MARK: - Licence
 
 private struct LicenceTab: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         let e = model.entitlements
-        Section("Focus Budget Pro") {
-            LabeledContent("Status", value: statusText(e.status))
-            HStack {
-                if e.status != .pro { Button(e.status == .free ? "Try Pro free for 14 days" : "Unlock Pro") { if e.status == .free { model.startTrial() } else { Task { await e.buy() } } }.buttonStyle(.glassProminent) }
-                if e.status == .free { Button("Unlock Pro") { Task { await e.buy() } }.buttonStyle(.glass) }
-                Button("Restore purchases") { Task { await e.restore() } }.buttonStyle(.glass)
+        VStack(alignment: .leading, spacing: 20) {
+            switch e.status {
+            case .trial(let d):
+                Hero(number: "\(d)", title: d == 1 ? "day left" : "days left", detail: "in your Pro trial", size: 72)
+                Text("When it ends, Pro features switch off. Your history, rules and settings stay, and come back if you buy Pro.").font(.system(size: 15)).frame(maxWidth: 440, alignment: .leading)
+            case .free: Text("You have the free app.").font(.system(size: 22, weight: .semibold))
+            case .trialEnded:
+                Text("Your Pro trial has ended.").font(.system(size: 22, weight: .semibold))
+                Text("Your history, rules and settings are all still here.").font(.system(size: 15))
+            case .pro: Text("Pro is unlocked on this Mac.").font(.system(size: 22, weight: .semibold))
             }
-            if let p = e.displayPrice { Text("One purchase, \(p). No account, no subscription.").foregroundStyle(.secondary) }
-            else { Text("One purchase, no account. Everything you recorded stays on your Mac.").foregroundStyle(.secondary) }
-            if let m = e.purchaseMessage { Text(m).font(.callout).foregroundStyle(.secondary) }
+            HStack(spacing: 10) {
+                if e.status == .free { Button("Try Pro for 14 days") { model.startTrial() }.buttonStyle(.ink(height: 36)) }
+                if e.status != .pro { if e.status == .free { Button("Unlock Pro") { Task { await e.buy() } }.buttonStyle(.outline(height: 36)) } else { Button("Unlock Pro") { Task { await e.buy() } }.buttonStyle(.ink(height: 36)) } }
+                Button("Restore purchases") { Task { await e.restore() } }.buttonStyle(.outline(height: 36))
+            }
+            if let m = e.purchaseMessage { Text(m).foregroundStyle(FB.Ink.ink2) }
         }
-        Section("What is free") {
-            Text("App tracking, one daily budget, Productive Mode, Gentle nudges, Today and Week, custom blocks, all privacy controls, export and delete. These never lock.")
+        SettingsGroup(title: "Always free") {
+            ForEach(["Tracking, one daily budget and gentle reminders", "Today, Week and every day’s detail", "Custom blocks", "One character on your desktop", "Exporting and deleting your data"], id: \.self) { SettingsRow(title: $0) { EmptyView() } }
         }
-        Section("What Pro adds") {
-            ForEach(ProFeature.shipped) { f in LabeledContent(f.title) { Text(f.blurb).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.trailing) } }
-        }
-    }
-
-    private func statusText(_ s: ProStatus) -> String {
-        switch s {
-        case .free: "Free"
-        case .trial(let d): "Trial, \(d) \(d == 1 ? "day" : "days") left"
-        case .trialEnded: "Trial ended. Your data and settings are kept."
-        case .pro: "Pro"
-        }
+        Text("One purchase\(e.displayPrice.map { ", \($0)" } ?? ""), no account, no subscription.").foregroundStyle(FB.Ink.ink2)
     }
 }

@@ -2,56 +2,165 @@ import SwiftUI
 import AppKit
 import FBCore
 
-/// First run (UI guideline 9.7): one decision per page, progress dots, a persistent Back, a clear primary button.
-/// A permission is never requested before its page has explained why.
+/// First run (UI guideline 9.10): nine pages, one decision each. A permission is never asked for before its page has said why.
 struct OnboardingView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismissWindow) private var dismissWindow
     @Environment(\.openWindow) private var openWindow
     @State private var page: Int
-    init(startPage: Int = 0) { _page = State(initialValue: startPage) }
-    @State private var notifResult: String?
+    @State private var member = CrewMember.mina
+    @State private var notifications: String?
     @State private var showVerify = false
-    private let pages = 8
+    @State private var sentAway = false
+    init(startPage: Int = 0) { _page = State(initialValue: startPage) }
+    private let pages = 9
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Group {
-                switch page {
-                case 0: welcome
-                case 1: role
-                case 2: budget
-                case 3: nudgeStyle
-                case 4: classify
-                case 5: permissions
-                case 6: plan
-                default: companion
+        Group {
+            switch page {
+            case 7: choose
+            case 8: ready
+            default:
+                HStack(spacing: 0) {
+                    VStack(alignment: .leading, spacing: 0) { VStack(alignment: .leading, spacing: 0) { content }.fixedSize(horizontal: false, vertical: true).frame(maxHeight: .infinity, alignment: .topLeading); footer }
+                        .padding(.leading, 53).padding(.trailing, 27).padding(.top, 66).padding(.bottom, 28)
+                    CrewStage(act: .gesture(guest.1), look: guest.0.look, figure: 356, pierWidth: 236, pierHeight: 78, pierShows: 72, radius: FB.Radius.sheet, focus: CGPoint(x: 0.42, y: 0.5)).frame(width: 254).padding(10)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            footer
         }
-        .padding(.horizontal, 56).padding(.top, 40).padding(.bottom, 28)
-        .frame(width: 640, height: 560)
+        .font(.system(size: 14)).foregroundStyle(FB.Ink.ink)
+        .frame(width: 720, height: 630).background(FB.Ink.paper).ignoresSafeArea()
         .sheet(isPresented: $showVerify) { VerifySheet() }
+        .onAppear { if model.settings.crewOn { member = model.settings.crewLook.member } }
+    }
+
+    /// The four take turns, so nobody is presented as the default.
+    private var guest: (CrewMember, CrewGesture) {
+        [(.mina, .holdUp), (.arif, .wave), (.mina, .holdUp), (.jo, .tapCapsule), (.noor, .stamp), (.arif, .card), (.jo, .tapWrist)][min(page, 6)]
     }
 
     private var footer: some View {
-        HStack(spacing: 16) {
-            if page == 0 { Button("How to verify this") { showVerify = true }.buttonStyle(.link) }
-            else { Button("Back") { withAnimation(.easeInOut(duration: 0.2)) { page -= 1 } }.buttonStyle(.glass) }
+        HStack(spacing: 14) {
+            if page == 0 { Button("Check it yourself") { showVerify = true }.buttonStyle(.inkLink) } else { back }
             Spacer()
-            HStack(spacing: 7) {
-                ForEach(0..<pages, id: \.self) { i in Circle().fill(i == page ? Color.primary : Color.primary.opacity(0.22)).frame(width: 7, height: 7) }
+            count
+            Button(page == 6 && !model.settings.calendarEnabled && !model.settings.remindersEnabled ? "Skip" : "Continue") { page += 1 }.buttonStyle(.ink(height: 42)).keyboardShortcut(.defaultAction)
+        }
+    }
+    private var back: some View { Button("Back") { page -= 1 }.buttonStyle(.inkLink) }
+    private var count: some View { Text("\(page + 1) of \(pages)").foregroundStyle(FB.Ink.ink2) }
+
+    private func title(_ t: String, _ sub: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(t).font(.system(size: 27, weight: .semibold)).tracking(-0.4).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            Text(sub).font(.system(size: 15)).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.bottom, 20)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch page {
+        case 0:
+            title("Nothing leaves\nyour Mac.", "Focus Budget keeps count of where your time goes, on this Mac only.")
+            Hairline()
+            fact("It records", "The app you’re in, and the website if you allow it.")
+            fact("It never reads", "Window titles, pages, keystrokes or your screen.")
+            fact("No account", "No sign-up and no server. Delete it all any time.")
+        case 1:
+            title("What do you do?", "This sorts your apps for you. You can change any of them later.")
+            Hairline()
+            ForEach(Role.allCases) { r in RadioRow(title: r.label, detail: r.blurb, on: model.settings.role == r) { model.update { $0.role = r } } }
+        case 2:
+            title("How much distraction\nis all right?", "Everyone needs some. An hour a day is a good place to start.")
+            let m = model.settings.weekdayBudgetMin
+            Hero(number: "\(m)", title: "minutes a day", detail: model.settings.scope == .workHours ? "in work hours" : "all day", size: 76)
+            GeometryReader { g in
+                Tape(value: Double(m), scale: TapeScale(max: 120, minor: 10, major: 30), label: "\(m) minutes a day").contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0).onChanged { v in let n = min(120, max(5, Int(((v.location.x - 6) / (g.size.width - 12) * 24).rounded()) * 5)); model.update { $0.weekdayBudgetMin = n } })
             }
-            .padding(.trailing, 8).accessibilityElement(children: .ignore).accessibilityLabel("Page \(page + 1) of \(pages)")
-            Button(page == pages - 1 ? "Start" : "Continue") { next() }
-                .buttonStyle(.glassProminent).controlSize(.extraLarge).keyboardShortcut(.defaultAction)
+            .frame(height: 50).padding(.top, 18).padding(.bottom, 8)
+            .accessibilityElement().accessibilityLabel("Minutes a day").accessibilityValue("\(m)").accessibilityAdjustableAction { d in model.update { $0.weekdayBudgetMin = min(120, max(5, m + (d == .increment ? 5 : -5))) } }
+            Hairline()
+            SettingsRow(title: "Work hours") { WorkHoursPickers() }
+            MenuRow(title: "Weekends", options: [0, 30, 60, 90, 120, 180, 240].map { ($0, "\($0) minutes") }, value: model.binding(\.weekendBudgetMin))
+        case 3:
+            title("How should we\ntell you?", "This is for when the budget is used up. Gentle suits most people.")
+            Hairline()
+            ForEach(NudgeLevel.allCases) { l in RadioRow(title: l.label, detail: l.words + (l.isPro ? ". Part of Pro" : ""), on: model.settings.nudgeLevel == l) { if l.isPro { model.startTrial() }; model.update { $0.nudgeLevel = l } } }
+        case 4:
+            title("Did we get these right?", "Ten common ones. Change any that look wrong.")
+            Hairline()
+            ForEach(DefaultClassification.onboardingSuggestions, id: \.bundleID) { app in
+                let now = model.classifier.classify(bundleID: app.bundleID, host: nil).category
+                HStack(spacing: 10) {
+                    CategorySwatch(category: now); Text(app.name); Spacer()
+                    Menu(now.label) { ForEach([ActivityCategory.productive, .neutral, .distracting]) { c in Button(c.label) { model.setRule(ClassificationRule(kind: .app, pattern: app.bundleID, category: c), applyToHistory: false) } } }
+                        .menuStyle(.button).buttonStyle(.plain).foregroundStyle(FB.Ink.ink2).fixedSize().accessibilityLabel("\(app.name), \(now.label)")
+                }.frame(height: 33)
+                Hairline()
+            }
+        case 5:
+            title("Two things to allow", "Both are optional. macOS will ask you to confirm each one.")
+            Hairline()
+            SettingsRow(title: "Notifications", detail: notifications ?? "For meetings, blocks and your budget") {
+                Button("Allow") { Task { notifications = await model.notifier.requestAuthorization() ? "On" : "Off. You can change this in System Settings" } }.buttonStyle(.outline(height: 34)).disabled(notifications != nil)
+            }
+            SettingsRow(title: "Websites", detail: "The site only, like youtube.com. Never the page. macOS asks once per browser. Part of Pro, and starts the 14-day trial") {
+                Button(model.settings.websiteTracking ? "On" : "Allow") { model.startTrial(); model.update { $0.websiteTracking = true } }.buttonStyle(.outline(height: 34)).disabled(model.settings.websiteTracking)
+            }
+        default:
+            title("Plan around\nyour day?", "Focus Budget can find free time between meetings. It only reads, and never stores a title.")
+            Hairline()
+            SettingsRow(title: "Calendar", detail: "For meetings and focus windows") { Button(model.settings.calendarEnabled ? "On" : "Connect") { Task { await model.connectCalendar() } }.buttonStyle(.outline(height: 34)).disabled(model.settings.calendarEnabled) }
+            SettingsRow(title: "Reminders", detail: "To pick up to three for today") { Button(model.settings.remindersEnabled ? "On" : "Connect") { Task { await model.connectReminders() } }.buttonStyle(.outline(height: 34)).disabled(model.settings.remindersEnabled) }
+            Quiet("You can do this later in Settings. It is part of Pro and starts the 14-day trial.")
         }
     }
 
-    private func next() {
-        if page == pages - 1 { finish() } else { withAnimation(.easeInOut(duration: 0.2)) { page += 1 } }
+    private func fact(_ a: String, _ b: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) { Text(a).fontWeight(.semibold); Text(b).foregroundStyle(FB.Ink.ink2) }.frame(height: 63)
+            Hairline()
+        }
+    }
+
+    private var choose: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Who should keep you company?").font(.system(size: 27, weight: .semibold)).tracking(-0.4).padding(.leading, 53).padding(.top, 62)
+            CrewLineUp(chosen: $member, figure: 272).clipShape(RoundedRectangle(cornerRadius: FB.Radius.sheet, style: .continuous)).padding(.horizontal, 10).padding(.top, 22)
+            HStack(spacing: 0) {
+                ForEach(CrewMember.allCases) { m in
+                    Button { member = m } label: { Text(m.name).fontWeight(.semibold).foregroundStyle(member == m ? FB.Ink.paper : FB.Ink.ink).frame(width: 130, height: 32).background(Capsule().fill(member == m ? FB.Ink.ink : .clear)).contentShape(Capsule()) }
+                        .buttonStyle(.plain).frame(maxWidth: .infinity)
+                }
+            }
+            .frame(width: 548).frame(maxWidth: .infinity).padding(.top, 10)
+            HStack(spacing: 12) {
+                back; Spacer(); count
+                Button("No character") { model.update { $0.crewOn = false }; page += 1 }.buttonStyle(.outline(height: 40))
+                Button("Choose \(member.name)") { model.chooseCrew(member); page += 1 }.buttonStyle(.ink(height: 40)).keyboardShortcut(.defaultAction)
+            }
+            .padding(.leading, 53).padding(.trailing, 44).padding(.top, 14).padding(.bottom, 24)
+        }
+    }
+
+    private var ready: some View {
+        let on = model.settings.crewOn
+        return CrewStage(act: .gesture(sentAway ? .wave : .tapCapsule), figure: 322, x: 0.33, pierWidth: 340, pierHeight: 92, pierShows: 186, radius: 0, focus: CGPoint(x: 0.5, y: 0.5), showsCrew: on)
+            .overlay(alignment: .topLeading) {
+                let tag = PaperTag(message: CrewMessage(kind: .drift, lines: sentAway ? ["That’s all there is to it."] : ["This is how I’ll tell you.", "Try sending me away."],
+                                                        buttons: sentAway ? [] : [.init("Back to work", .backToWork), .init("This is work", .thisIsWork)], made: model.now), pointsLeft: true) { _ in sentAway = true }
+                if on { tag.offset(x: 332, y: 160) }
+            }
+            .overlay(alignment: .bottom) {
+                HStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 3) { Text("You’re ready.").font(.system(size: 21, weight: .semibold)); Text(on ? "\(model.settings.crewLook.name) is in your menu bar." : "Focus Budget is in your menu bar.") }
+                    Spacer()
+                    back; count
+                    Button("Start") { finish() }.buttonStyle(.ink(height: 42)).keyboardShortcut(.defaultAction)
+                }
+                .padding(.horizontal, 26).frame(height: 92).background(RoundedRectangle(cornerRadius: FB.Radius.sheet, style: .continuous).fill(FB.Ink.paper)).padding(9)
+            }
     }
 
     private func finish() {
@@ -59,181 +168,6 @@ struct OnboardingView: View {
         dismissWindow(id: "onboarding")
         NSApp.activate(ignoringOtherApps: true)
         openWindow(id: "dashboard")
-        // The last step: a first nudge, so you see what to expect (spec 6.2 step 9).
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-            model.presenter?.showBanner(.drift(minutesLeft: model.budget.remainingMinutes), itemKey: "preview")
-        }
-    }
-
-    // MARK: Pages
-
-    private func title(_ t: String, _ sub: String? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(t).font(.system(size: 28, weight: .semibold)).tracking(-0.4).fixedSize(horizontal: false, vertical: true)
-            if let sub { Text(sub).font(.system(size: 15)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-        }
-    }
-
-    private var welcome: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Image(nsImage: AppIcon.capsuleImage(width: 68, height: 30)).accessibilityLabel("Focus Budget capsule icon, about two thirds full")
-            title("Nothing leaves your Mac.", "Focus Budget keeps count of where your computer time goes, on this Mac only.").padding(.top, 22)
-            VStack(alignment: .leading, spacing: 0) {
-                promiseRow("What it records", "The app, and the website host in your browser if you allow it."); Hairline()
-                promiseRow("What it never reads", "Window titles, page content, keystrokes or screenshots."); Hairline()
-                promiseRow("No account", "There is no sign-up and no server. Delete everything any time.")
-            }
-            .padding(.top, 26).frame(maxWidth: 460)
-        }
-    }
-
-    private func promiseRow(_ a: String, _ b: String) -> some View {
-        HStack(alignment: .top, spacing: 12) { Text(a).fontWeight(.semibold).frame(width: 140, alignment: .leading); Text(b).frame(maxWidth: .infinity, alignment: .leading) }.padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var role: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            title("What do you mostly do?", "This picks sensible starting categories. You can change any of them later.")
-            VStack(spacing: 0) {
-                ForEach(Role.allCases) { r in
-                    Button { model.update { $0.role = r } } label: {
-                        HStack(alignment: .top, spacing: 12) {
-                            Image(systemName: model.settings.role == r ? "largecircle.fill.circle" : "circle").foregroundStyle(model.settings.role == r ? Color.accentColor : .secondary)
-                            VStack(alignment: .leading, spacing: 1) { Text(r.label).fontWeight(.medium); Text(r.blurb).font(.callout).foregroundStyle(.secondary) }
-                            Spacer()
-                        }.padding(.vertical, 8).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                    Hairline()
-                }
-            }
-        }
-    }
-
-    private var budget: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            title("How much distraction is fine?", "Allow yourself some. We keep count and tell you when it is up.")
-            Form {
-                LabeledContent("Weekdays") { Stepper("\(model.settings.weekdayBudgetMin) min", value: model.binding(\.weekdayBudgetMin), in: 5...480, step: 5) }
-                LabeledContent("Weekends") { Stepper("\(model.settings.weekendBudgetMin) min", value: model.binding(\.weekendBudgetMin), in: 5...480, step: 5) }
-                Picker("Count it", selection: model.binding(\.scope)) { ForEach(BudgetScope.allCases) { Text($0.label).tag($0) } }
-                DatePicker("Work hours start", selection: minute(\.workHours.startMinute), displayedComponents: .hourAndMinute)
-                DatePicker("Work hours end", selection: minute(\.workHours.endMinute), displayedComponents: .hourAndMinute)
-            }.formStyle(.grouped).scrollContentBackground(.hidden)
-        }
-    }
-
-    private func minute(_ kp: WritableKeyPath<AppSettings, Int>) -> Binding<Date> {
-        Binding(get: { model.dayCal.date(on: Date(), minuteOfDay: model.settings[keyPath: kp]) },
-                set: { d in let c = Calendar.current.dateComponents([.hour, .minute], from: d); model.update { $0[keyPath: kp] = (c.hour ?? 0) * 60 + (c.minute ?? 0) } })
-    }
-
-    private var nudgeStyle: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            title("How firmly should it nudge?", "Gentle is the default. You can change this whenever you like.")
-            ForEach(NudgeLevel.allCases) { l in
-                Button { model.update { $0.nudgeLevel = l } } label: {
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: model.settings.nudgeLevel == l ? "largecircle.fill.circle" : "circle").foregroundStyle(model.settings.nudgeLevel == l ? Color.accentColor : .secondary)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(l.label + (l.isPro ? " (Pro)" : "")).fontWeight(.medium)
-                            Text(l.blurb).font(.callout).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                    }.contentShape(Rectangle())
-                }.buttonStyle(.plain)
-            }
-            Text("What a nudge looks like").font(.callout).foregroundStyle(.secondary).padding(.top, 6)
-            NudgeBannerView(kind: .drift(minutesLeft: model.budget.remainingMinutes)).allowsHitTesting(false).scaleEffect(0.92, anchor: .topLeading)
-        }
-    }
-
-    private var classify: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            title("Do these look right?", "A first guess for ten common apps. Anything else starts as neutral.")
-            VStack(spacing: 0) {
-                ForEach(DefaultClassification.onboardingSuggestions, id: \.bundleID) { app in
-                    let current = model.classifier.classify(bundleID: app.bundleID, host: nil).category
-                    HStack(spacing: 10) {
-                        AppIconView(bundleID: app.bundleID, host: nil, name: app.name, size: 22)
-                        Text(app.name)
-                        Spacer()
-                        Picker("", selection: Binding(get: { current }, set: { c in model.setRule(ClassificationRule(kind: .app, pattern: app.bundleID, category: c), applyToHistory: false) })) {
-                            ForEach(ActivityCategory.allCases.filter { $0 != .offline }) { Label($0.label, systemImage: $0.symbol).tag($0) }
-                        }.labelsHidden().frame(width: 150)
-                    }.padding(.vertical, 3)
-                    Hairline()
-                }
-            }
-        }
-    }
-
-    private var permissions: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            title("Notifications and websites", "Both are optional. Each one asks macOS only when you press its button.")
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Notifications").fontWeight(.semibold)
-                Text("Used for budget alerts at 50%, 80% and 100%, and when a block ends.").foregroundStyle(.secondary)
-                HStack { Button("Allow notifications") { Task { let ok = await model.notifier.requestAuthorization(); notifResult = ok ? "Notifications are on." : "Notifications are off. You can change this in System Settings." } }.buttonStyle(.glass)
-                    if let notifResult { Text(notifResult).font(.callout).foregroundStyle(.secondary) } }
-            }
-            Hairline()
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Website tracking").fontWeight(.semibold)
-                Text("Reads only the host of the tab in front, such as youtube.com, never the page. macOS asks once for each browser. This is a Pro feature, and turning it on starts the 14-day trial.")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Toggle("Track websites", isOn: Binding(get: { model.settings.websiteTracking }, set: { on in if on { model.startTrial() }; model.update { $0.websiteTracking = on } }))
-            }
-        }
-    }
-
-    private var plan: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            title("Plan from what you already have", "Calendar finds free stretches. Reminders names the task to return to. Both are read-only, off until you turn them on, and titles are never stored.")
-            HStack {
-                VStack(alignment: .leading) { Text("Calendar").fontWeight(.semibold); Text(model.settings.calendarEnabled ? "Connected" : "Not connected").foregroundStyle(.secondary) }
-                Spacer()
-                Button("Connect Calendar") { model.startTrialIfFirstProUse(); Task { await model.connectCalendar() } }.buttonStyle(.glass).disabled(model.settings.calendarEnabled)
-            }
-            Hairline()
-            HStack {
-                VStack(alignment: .leading) { Text("Reminders").fontWeight(.semibold); Text(model.settings.remindersEnabled ? "Connected" : "Not connected").foregroundStyle(.secondary) }
-                Spacer()
-                Button("Connect Reminders") { model.startTrialIfFirstProUse(); Task { await model.connectReminders() } }.buttonStyle(.glass).disabled(model.settings.remindersEnabled)
-            }
-            Hairline()
-            Text("Skip this and everything else works the same. Turning on the plan starts the 14-day Pro trial.").font(.callout).foregroundStyle(.secondary)
-        }
-    }
-
-    private var companion: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            title("Pick a companion, or none", "A small character that walks a journey as you do real work. It is part of Pro and can be turned off any time.")
-            HStack(spacing: 18) {
-                ForEach(CompanionCharacter.allCases) { c in
-                    Button { pick(c) } label: {
-                        VStack(spacing: 8) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(hex: 0xEFEAE0)).frame(width: 110, height: 90)
-                                if c == .none { Image(systemName: "xmark").foregroundStyle(.secondary) } else { CompanionView(character: c, state: .calm, name: c.label, width: 64) }
-                            }
-                            .overlay { if model.settings.companion == c { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 2).padding(-3) } }
-                            Text(c.label)
-                        }.contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                }
-            }
-            .padding(.top, 6)
-            Text("Rewards come only from real work. No sad faces, no streak alarms.").font(.callout).foregroundStyle(.secondary)
-        }
-    }
-
-    private func pick(_ c: CompanionCharacter) {
-        model.update { s in
-            s.companion = c
-            s.companionName = c == .none ? s.companionName : c.label
-            if c != .none { s.playfulEnabled = true } else { s.playfulEnabled = false }
-        }
-        if c != .none { model.startTrial() }
     }
 }
 
@@ -244,22 +178,9 @@ struct VerifySheet: View {
             Text("How to verify this").font(.title3.weight(.semibold))
             Text("Open Activity Monitor, choose the Network tab and look for Focus Budget while you use your Mac. It sends no data about you. The app has no account and no analytics, and the Mac App Store build declares no network access at all.")
                 .fixedSize(horizontal: false, vertical: true)
-            Text("A network monitor such as Little Snitch shows the same thing.").foregroundStyle(.secondary)
-            HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }
+            Text("A network monitor such as Little Snitch shows the same thing.").foregroundStyle(FB.Ink.ink2)
+            HStack { Spacer(); Button("Done") { dismiss() }.buttonStyle(.ink).keyboardShortcut(.defaultAction) }
         }.padding(22).frame(width: 440)
     }
 }
 
-enum AppIcon {
-    /// The budget capsule, about two-thirds filled (guideline 6).
-    static func capsuleImage(width: CGFloat, height: CGFloat) -> NSImage {
-        NSImage(size: NSSize(width: width, height: height), flipped: false) { r in
-            let track = NSBezierPath(roundedRect: r.insetBy(dx: 1, dy: 3), xRadius: (height - 6) / 2, yRadius: (height - 6) / 2)
-            NSColor(white: 0.24, alpha: 0.14).setFill(); track.fill()
-            let fillRect = NSRect(x: 1, y: 3, width: (width - 2) * 0.66, height: height - 6)
-            NSColor(srgbRed: 0x2A/255, green: 0x78/255, blue: 0xD6/255, alpha: 1).setFill()
-            NSBezierPath(roundedRect: fillRect, xRadius: (height - 6) / 2, yRadius: (height - 6) / 2).fill()
-            return true
-        }
-    }
-}
