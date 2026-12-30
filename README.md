@@ -1,9 +1,9 @@
 # Focus Budget for macOS
 
-A menu-bar app that measures where your Mac time goes, gives you a daily budget for distracting time, nudges you when you drift, and keeps everything on your Mac. Built from the package in [`docs/design-package`](docs/design-package) (spec v0.5, architecture v0.5, UI guidelines v0.5, design canvas).
+A menu-bar app that measures where your Mac time goes, gives you a daily budget for distracting time, nudges you when you drift, and keeps everything on your Mac. Built to design package 0.11. The older package 0.5 is in [`docs/design-package`](docs/design-package).
 
 - Swift 6.4 toolchain, SwiftUI + AppKit, **macOS 26 and later** (the UI guideline's recommended minimum, so Liquid Glass needs no fallback)
-- No third-party code. SQLite is the system library, charts are Swift Charts
+- No third-party code. SQLite is the system library, charts are drawn with SwiftUI Canvas
 - The app makes no network calls of its own
 
 ## Build and run
@@ -26,17 +26,17 @@ open "build/Focus Budget.app"
 
 You can also open `Package.swift` in Xcode. A bundle with an `Info.plist`, icon and entitlements comes from `scripts/build-app.sh`.
 
-The first run shows the 8-page onboarding. The app lives in the menu bar (capsule icon); the popover opens the dashboard.
+The first run has nine pages. The app lives in the menu bar (capsule icon); the popover opens the dashboard.
 
 ## Layout
 
 ```
 Sources/FBCore       pure engines: Classifier, Accountant, Aggregator, BudgetEngine, Coach, PlanLogic, Rewards, Entitlements
 Sources/FBStore      SQLite (system sqlite3): activities, summaries, rules, blocks, ledger, plan identifiers
-Sources/FocusBudget  app: tracking + EventKit + StoreKit adapters, AppModel, SwiftUI views, nudge panels
+Sources/FocusBudget  app: tracking + EventKit + StoreKit adapters, AppModel, SwiftUI views, the character on the desktop
 Tests/FBCoreTests    spec acceptance criteria as tests
 Resources            Info.plist, entitlements (direct and store), privacy manifest
-scripts              build-app.sh, make-icon.swift
+scripts              build-app.sh
 docs/design-package  the spec, architecture, UI guidelines, tokens and canvas this was built from
 ```
 
@@ -49,15 +49,16 @@ Everything below follows the spec section noted.
 | Tracking T1 to T3, T6 to T10 | Frontmost app, idle (span ends at last input), sleep, lock, screensaver, fast user switching, pause, schedule, exclusions, 30 s flush, blip merge, day boundary split |
 | Website tracking T4 | Host only, by Automation (Safari, Chrome, Brave, Edge, Arc, Vivaldi). Pro |
 | Classification C1 to C5 | About 150 bundled apps and 180 domains, five role templates, re-classify with "apply to past data?", "This is work" overrides, new-app badge |
-| Productive Mode and nudges N1 to N7, N10 | Banner after grace delay, 50/80/100% notifications, reminder card with extensions, Gentle/Firm/Strict, DND and presenting-app suppression, ⌃⌥F hotkey, tone, menu-bar glyph with shape plus colour |
+| Productive Mode and nudges N1 to N7, N10 | The character or a plain card after a grace delay, 50/80/100% reminders with extensions, Gentle/Firm/Strict, DND and presenting-app suppression, ⌃⌥F hotkey, tone, menu-bar glyph told by shape |
 | Budget B1, B2, B4, B5, B7 | Weekday and weekend budgets, scope, reset, per-app caps (Pro), history |
 | Blocks K1 to K6 | Presets and custom blocks, idle time inside a block is logged as offline, end-of-block notification with Extend, scheduled blocks (Pro), away labelling |
 | Stats S1 to S6, S10, S11 | Today, Week, Month (Pro), day detail, top apps, insights, focus quality, block stats, CSV and JSON export |
 | Settings and data D1 to D4, D6, D7, D9, D10 | Launch at login, never-store switches, retention, delete all/range/app, permission page, display mode |
-| Playful layer 5.8 | Companion (3 characters or none), coins ledger with caps, journey, chests with odds, quests, streak with rest tokens, badges, wardrobe, "Why did I get these coins?" |
+| The Crew 5.10, 5.12 | Four characters or your own, 12 gestures, 13 feelings, errands on the desktop, perch and roam (Pro), activity corner, guided break |
+| Coins and Journey 5.8 | Coins ledger with caps, journey, chests with odds, quests, streak with rest tokens, badges, wardrobe, "Why did I get these coins?" |
 | Today plan 5.9 | Calendar and Reminders via EventKit, focus windows (Appendix E), meeting awareness, event-to-block rules, meeting heads-up, focus list, current task, time per task, mark-done, meeting-aware budget |
 | Business model 10.2 | 14-day trial in the Keychain with rollback freeze, StoreKit 2 purchase and restore, locked-feature states, sidebar footer, Licence tab |
-| UI | Menu-bar popover, Today, Week, Month, Plan, Apps & Sites, Blocks, Journey, Settings, onboarding, nudge and reminder panels; light and dark; data colours from the tokens |
+| UI | Menu-bar popover, Today, Week, Month, Plan, Apps & Sites, Blocks, Journey, Settings, first run, reminder panels; light and dark; one live colour, categories by pattern |
 
 ## Verification
 

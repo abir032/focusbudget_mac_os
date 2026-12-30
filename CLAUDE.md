@@ -6,8 +6,8 @@ A macOS 26 menu-bar app (Swift package, SwiftUI and AppKit, no third-party code)
 
 - `Sources/FBCore`: pure logic. No UI and no I/O. Put rules here so they can be tested.
 - `Sources/FBStore`: SQLite.
-- `Sources/FocusBudget`: the app. `Design/` has shared views and the living scene, `Views/` the screens, `Model/` the `AppModel`, `Services/` the system adapters.
-- `docs/design-package`: spec, architecture and UI guidelines, version 0.5. `docs/plans`: plans for later versions.
+- `Sources/FocusBudget`: the app. `Design/` has tokens, chart marks, controls, the living scene and the character drawing, `Views/` the screens, `Model/` the `AppModel`, `Services/` the system adapters.
+- `docs/Focus-Budget-Package`: the current spec, UI guidelines, canvas and character sources, version 0.11. Not in git. `docs/design-package` is the old version 0.5. `docs/plans`: plans for later versions.
 
 ## Commands
 
@@ -20,7 +20,11 @@ A macOS 26 menu-bar app (Swift package, SwiftUI and AppKit, no third-party code)
 - Window titles, calendar titles and reminder titles are never stored. The app makes no network calls of its own.
 - Rewards come only from real work and healthy habits, and buy only cosmetics.
 - The living scene never takes statistics as input. It is not a reward and not a sign of how the day went. Its motion rules are in `SceneMotion` and its timings in `SceneTiming`.
-- Data colours (`FB.Data`) are fixed per category. Do not use them for decoration.
+- Categories are told apart by fill (`fillCategory` in `Marks.swift`), never by hue. The live colour marks one live or chosen thing per view and never means good or bad.
+- The character reacts to how it is treated and to what the app does, never to how much was worked. Its words are fixed in `CrewLines` and `CrewVoice`.
+- Every reminder goes through `AppModel.send` and `CrewDirector`, so it arrives exactly once: in person, as a card or as a notification.
+- Only counts of messages are stored, for 14 days. Window frames are read to find a place to stand, never window titles.
+- `--demo` must never open the real database.
 
 ## Keep up to date
 
@@ -30,4 +34,4 @@ A macOS 26 menu-bar app (Swift package, SwiftUI and AppKit, no third-party code)
 
 ## Known issues
 
-- `--selftest` fails 2 of 15 checks ("rewards paid once" and "trial started on first Pro use"). Both also fail on commit 9592a65. The cause is not known yet.
+- The character uses about 9% of one core while it walks and 16% while it gestures. The spec allows 5%. See `docs/plans/0.11-living-place.md`.

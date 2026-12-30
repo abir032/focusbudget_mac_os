@@ -6,15 +6,37 @@ Newest first. Version numbers follow the design package.
 
 ### Added
 
+- **The Crew.** Mina, Arif, Noor and Jo, or one you make yourself. The character walks onto the desktop to tell you something, waits for an answer and leaves. It can also perch, or roam while Productive Mode is off (Pro). Click, stroke, carry or shake it and it reacts.
+- One queue for every reminder: at most 8 visits a day, 10 minutes apart unless it is a meeting or a used-up budget. Three ignored in a row and it stays quiet until tomorrow. Plain cards carry the same words when the character is off.
+- A corner on Today that suggests a stretch, some water, a walk or the next task, and a guided break window.
+- Shortcuts: Control-Option-B starts a block, Control-Option-H hides the character for an hour, Control-Option-Return presses the first button of a reminder.
+- Weekly review and a "Your week is ready" notification (Pro).
+- Productive Mode can turn on when work hours begin.
+- A choice of live colour, and of what the scene behind the window does.
 - The Journey header is a living scene: slow water, gusts with leaves, flocks, jumping fish, and rings and splashes from the cursor. Night has fireflies and a rare shooting star.
-- Four lights that follow the clock: early morning, day, evening, night. A backdrop you wear fixes the light.
-- Only the water moves while Productive Mode is on. Motion stops when the window is not in front. Reduce Motion and Low Power Mode show a still picture.
-- `--scene-frames=<dir>` draws the scene off screen and prints its drawing cost.
+- Four lights that follow the clock. A light bought in the shop fixes the light on the Journey.
+- `--scene-frames=<dir>` prints the cost of drawing the scene. `--snapshot=<dir> --only=desk` runs one errand on the desktop and prints its cost.
 - `CLAUDE.md`, this changelog, and `.claude/` with a verify skill.
 
 ### Changed
 
-- Hours to the next region are now shown below the Journey picture. The old map with three regions is gone.
+- New look on every screen: paper and ink, one live colour, and measuring tapes in place of bars. Categories are told apart by pattern, not by colour.
+- The main window has a glass sidebar over the scene and one paper sheet. Today, Plan, Week, Month, Apps & Sites, Blocks, Journey, the menu bar window, the away question and the Pro sheet are redrawn.
+- Settings has six tabs instead of ten. First run has nine pages instead of eight.
+- The menu bar icon is one colour. Its shape shows what is left, used up, paused or in a block.
+- New app icon.
+- New installs: the halfway reminder starts off and break suggestions start on. The Gym block is 90 minutes and Break is 15.
+- Detailed settings survive when a later version adds a setting.
+
+### Fixed
+
+- `--demo` could open the real database when the demo one was busy. It now stops instead, and each demo has its own folder.
+- Two global shortcuts at once: each now answers only its own keys.
+
+### Removed
+
+- The three animal companions. Anyone who had one gets a crew character.
+- Colour-coded charts, the accent colour setting and the Journey map with three regions.
 
 ## 0.5, first build
 

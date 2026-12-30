@@ -6,7 +6,7 @@ description: Build and check Focus Budget before calling a change done. Use afte
 1. Unit tests: `swift build --build-tests && swift test --skip-build --parallel`
 2. App bundle: `scripts/build-app.sh`
 3. Model checks: `"build/Focus Budget.app/Contents/MacOS/FocusBudget" --selftest`. Compare failures with "Known issues" in `CLAUDE.md`.
-4. Screens: run the same binary with `--demo --snapshot=<temp dir> --only=<screen>` and look at the PNG files. Glass and the sidebar do not show in snapshots.
+4. Screens: run the same binary with `--demo --snapshot=<temp dir> --only=<screen>` and look at the PNG files. Glass shows plain in snapshots. Demos have their own folder, so several `--only` groups can run at once: `dashboard`, `settings`, `onboarding`, `popover,start-block,break,away,reminders`, `gestures,feelings`. `desk` puts the character on the real desktop for about 15 seconds and prints its cost.
 5. Scene changes only: run it with `--scene-frames=<temp dir>`, look at the PNG files, and compare the printed cost with `docs/plans/0.11-living-place.md`.
 6. Add a line to `CHANGELOG.md`.
 
