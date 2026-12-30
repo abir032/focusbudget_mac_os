@@ -139,7 +139,7 @@ struct SegmentRow<T: Hashable>: View {
                     let on = o.0 == value
                     Button { value = o.0 } label: {
                         Text(o.1).fontWeight(on ? .semibold : .regular).padding(.horizontal, 13).frame(height: 26)
-                            .background { if on { Capsule().fill(FB.Ink.paperRaised).shadow(color: .black.opacity(0.12), radius: 2, y: 1) } }.contentShape(Capsule())
+                            .background { if on { Capsule().fill(FB.Ink.segment).shadow(color: .black.opacity(0.12), radius: 2, y: 1) } }.contentShape(Capsule())
                     }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
                 }
             }

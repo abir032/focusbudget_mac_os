@@ -336,7 +336,7 @@ struct ScheduledBlockForm: View {
             Picker("Block", selection: $templateID) { ForEach(model.templates) { Text($0.name).tag($0.id) } }
             HStack {
                 ForEach(1...7, id: \.self) { d in
-                    Toggle(Calendar.current.shortWeekdaySymbols[d - 1], isOn: Binding(get: { days.contains(d) }, set: { if $0 { days.insert(d) } else { days.remove(d) } })).toggleStyle(.button)
+                    Toggle(Calendar.current.shortWeekdaySymbols[d - 1], isOn: Binding(get: { days.contains(d) }, set: { if $0 { days.insert(d) } else { days.remove(d) } })).toggleStyle(.button).tint(FB.Ink.stone)
                 }
             }
             DatePicker("Starts at", selection: $time, displayedComponents: .hourAndMinute)

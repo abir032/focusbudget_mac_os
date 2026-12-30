@@ -6,7 +6,6 @@ import FBCore
 struct PopoverView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
-    @Environment(\.openSettings) private var openSettings
     @State private var startingBlock = false
 
     var body: some View {
@@ -75,7 +74,7 @@ struct PopoverView: View {
                 HStack {
                     Text("Focus Budget").font(.system(size: 15, weight: .semibold))
                     Spacer()
-                    Button { NSApp.activate(ignoringOtherApps: true); openSettings() } label: { Image(systemName: "gearshape").font(.system(size: 14)).frame(width: 28, height: 28).contentShape(Rectangle()) }
+                    Button { NSApp.activate(ignoringOtherApps: true); openWindow(id: "settings") } label: { Image(systemName: "gearshape").font(.system(size: 14)).frame(width: 28, height: 28).contentShape(Rectangle()) }
                         .buttonStyle(.plain).help("Settings").accessibilityLabel("Settings")
                 }
                 .padding(.leading, 16).padding(.trailing, 12).padding(.top, 10)

@@ -36,6 +36,8 @@ Newest first. Version numbers follow the design package.
 ### Fixed
 
 - The main window fits its width: three layouts for 1100 points and up, 900 to 1099, and down to 780, the new smallest width. Before, a smaller window cut off both sides.
+- Settings opened from the menu bar had a system title bar over its tabs.
+- Menus in Settings and Apps & Sites are ink, not the live colour, and the chosen part of a switch such as Size shows in dark mode.
 - The close, minimise and zoom buttons sit inside the sidebar panel, and inside the tab bar of the Settings window.
 - Choosing a character no longer leaves a second, still copy behind it.
 - Month showed no capsules for the first seven days.

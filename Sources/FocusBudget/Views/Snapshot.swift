@@ -58,7 +58,30 @@ enum Snapshotter {
         try? await Task.sleep(for: .milliseconds(3500)); report("gone")
     }
 
-    static func run(model: AppModel, dir: String) async {
+    /// `--only=real`: the app's own dashboard and Settings windows, opened as a person opens them. The other shots use stand-in windows.
+    private static func real(_ model: AppModel, _ dir: String, _ openDashboard: @escaping () -> Void, _ openSettings: @escaping () -> Void) async {
+        NSApp.activate(ignoringOtherApps: true)
+        for (name, open) in [("dashboard", openDashboard), ("settings", openSettings)] {
+            let before = Set(NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init))
+            open()
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard let w = NSApp.windows.first(where: { $0.isVisible && !before.contains(ObjectIdentifier($0)) && $0.styleMask.contains(.titled) }), let frame = w.contentView?.superview else { print("real-\(name): no window"); continue }
+            let close = w.standardWindowButton(.closeButton).map { frame.convert(CGPoint(x: $0.frame.midX, y: $0.frame.midY), from: $0.superview) } ?? .zero
+            print("real-\(name): \(Int(frame.bounds.width)) x \(Int(frame.bounds.height)), content \(Int(w.contentView!.bounds.height)) high, close button at \(Int(close.x)), \(Int(frame.bounds.height - close.y)), takes clicks: \(frame.hitTest(close) is NSButton), title \(w.titleVisibility == .hidden ? "hidden" : "shown"), bar see-through: \(w.titlebarAppearsTransparent)")
+            for look in ["light", "dark"] {
+                model.settings.appearance = look == "dark" ? .dark : .light
+                try? await Task.sleep(for: .milliseconds(700))
+                if look == "dark" { w.setContentSize(NSSize(width: 820, height: 720)); try? await Task.sleep(for: .milliseconds(300)) }
+                let now = w.standardWindowButton(.closeButton).map { frame.convert(CGPoint(x: $0.frame.midX, y: $0.frame.midY), from: $0.superview) } ?? .zero
+                print("  \(look): close button at \(Int(now.x)), \(Int(frame.bounds.height - now.y))")
+                guard let rep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { continue }
+                frame.cacheDisplay(in: frame.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/real-\(name)-\(look).png"))
+            }
+        }
+    }
+
+    static func run(model: AppModel, dir: String, openDashboard: @escaping () -> Void = {}, openSettings: @escaping () -> Void = {}) async {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         let filter = CommandLine.arguments.first { $0.hasPrefix("--only=") }.map { String($0.dropFirst(7)).split(separator: ",").map(String.init) }
         var shots: [Shot] = []
@@ -122,6 +145,7 @@ enum Snapshotter {
             window.orderOut(nil)
             window.contentViewController = nil
         }
+        if filter?.contains("real") == true { model.settingsTab = .crew; await real(model, dir, openDashboard, openSettings) }
         if filter?.contains("layers") == true { layers(dir) }
         if filter?.contains("desk") == true { await desk(model, dir) }
     }

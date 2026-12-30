@@ -40,10 +40,14 @@ struct FocusBudgetApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultLaunchBehavior(.suppressed)
 
-        Settings {
+        // Not a `Settings` scene: that one always draws the system title bar over the tabs.
+        Window("Focus Budget Settings", id: "settings") {
             SettingsView(ownWindow: true).environment(model).themed(model)
         }
+        .defaultSize(width: 780, height: 760)
         .windowStyle(.hiddenTitleBar)
+        .defaultLaunchBehavior(.suppressed)
+        .commands { SettingsCommand() }
     }
 
     @MainActor static func makeModel() -> AppModel {
@@ -70,8 +74,17 @@ extension View {
         let live = LiveColour(model.settings.liveColour)
         return self
             .environment(\.live, live)
-            .tint(live.mark)
+            // System menus and fields stay ink. Only the marks we draw take the live colour.
+            .tint(FB.Ink.ink)
             .preferredColorScheme(model.settings.appearance.scheme)
+    }
+}
+
+/// Command-comma, as in every Mac app.
+struct SettingsCommand: Commands {
+    @Environment(\.openWindow) private var openWindow
+    var body: some Commands {
+        CommandGroup(replacing: .appSettings) { Button("Settings…") { openWindow(id: "settings") }.keyboardShortcut(",", modifiers: .command) }
     }
 }
 
@@ -94,7 +107,7 @@ struct MenuBarLabel: View {
             model.start()
             if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--snapshot=") }) {
                 try? await Task.sleep(for: .seconds(2))
-                await Snapshotter.run(model: model, dir: String(arg.dropFirst(11)))
+                await Snapshotter.run(model: model, dir: String(arg.dropFirst(11)), openDashboard: { openWindow(id: "dashboard") }, openSettings: { openWindow(id: "settings") })
                 NSApp.terminate(nil)
                 return
             }

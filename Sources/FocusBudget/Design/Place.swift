@@ -56,8 +56,8 @@ enum Room: Equatable {
     var side: CGFloat { self == .wide ? 290 : 256 }
 }
 
-/// Moves the close, minimise and zoom buttons inside the rounded panel in the window's corner, as drawn on the canvas.
-/// AppKit puts them back whenever it lays out the title bar, so this follows every window update.
+/// Hides the system title bar and moves the close, minimise and zoom buttons inside the rounded panel in the window's corner, as drawn on the canvas.
+/// AppKit puts the buttons back whenever it lays out the title bar, so this follows every window update.
 struct WindowButtonsInset: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { Mover() }
     func updateNSView(_ v: NSView, context: Context) {}
@@ -72,11 +72,32 @@ struct WindowButtonsInset: NSViewRepresentable {
             for n in [NSWindow.didUpdateNotification, NSWindow.didResizeNotification, NSWindow.didExitFullScreenNotification] {
                 NotificationCenter.default.addObserver(self, selector: #selector(place), name: n, object: window)
             }
+            hideBar()
             place()
+            // Once more when SwiftUI has finished setting up the window.
+            DispatchQueue.main.async { [weak self] in self?.place() }
+        }
+        private func hideBar() {
+            guard let window else { return }
+            if !window.styleMask.contains(.fullSizeContentView) { window.styleMask.insert(.fullSizeContentView) }
+            if !window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = true }
+            if window.titleVisibility != .hidden { window.titleVisibility = .hidden }
+            if window.titlebarSeparatorStyle != .none { window.titlebarSeparatorStyle = .none }
+        }
+        private weak var followed: NSView?
+        /// AppKit resets the bar's height in its own layout, without a window update.
+        private func follow(_ box: NSView) {
+            guard followed !== box else { return }
+            if let old = followed { NotificationCenter.default.removeObserver(self, name: NSView.frameDidChangeNotification, object: old) }
+            followed = box
+            box.postsFrameChangedNotifications = true
+            NotificationCenter.default.addObserver(self, selector: #selector(place), name: NSView.frameDidChangeNotification, object: box)
         }
         @objc private func place() {
+            hideBar()
             guard let window, !window.styleMask.contains(.fullScreen),
                   let bar = window.standardWindowButton(.closeButton)?.superview, let box = bar.superview, let frame = box.superview else { return }
+            follow(box)
             // The title bar must reach down to the buttons, or their lower half would not take clicks.
             let height = Self.centre.y * 2
             if abs(box.frame.height - height) > 0.5 || abs(box.frame.maxY - frame.bounds.maxY) > 0.5 {

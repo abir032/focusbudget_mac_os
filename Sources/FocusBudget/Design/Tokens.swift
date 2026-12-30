@@ -35,6 +35,8 @@ enum FB {
         static let tape = Color.fb(0xE9E5DC, 0x1E1E1E)
         /// The grey pill of a chosen choice that is not the live thing.
         static let press = Color.fb(light: Color(hex: 0x0E0E0E, opacity: 0.07), dark: Color(hex: 0xFFFFFF, opacity: 0.10))
+        /// The chosen part of a segmented control, on `tape`.
+        static let segment = Color.fb(light: .white, dark: Color(hex: 0xFFFFFF, opacity: 0.16))
         static let edge = Color.fb(light: Color(hex: 0x0E0E0E, opacity: 0.10), dark: Color(hex: 0xFFFFFF, opacity: 0.10))
     }
 
