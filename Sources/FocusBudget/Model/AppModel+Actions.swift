@@ -11,7 +11,7 @@ extension AppModel {
 
     func toggleProductiveMode() {
         update { $0.productiveMode.toggle() }
-        if !settings.productiveMode { presenter?.hideAll() }
+        if !settings.productiveMode { crew?.hideAll() }
     }
 
     // MARK: Pause (T7)
@@ -74,7 +74,7 @@ extension AppModel {
         _ = try? store.insert(b)
         announcedBlockEnd = []
         reloadBlocks()
-        presenter?.hideAll()
+        crew?.hideAll()
         recompute()
         updateMenuBar()
     }
@@ -208,7 +208,7 @@ extension AppModel {
         commitHeld()
         workOverrides.append(WorkOverride(interval: DateInterval(start: t, end: end), itemKey: key))
         coach.reclassified()
-        presenter?.hideAll()
+        crew?.hideAll()
         recompute()
     }
 
@@ -217,7 +217,7 @@ extension AppModel {
     func backToWork() {
         let t = clock.now()
         coach.backToWork(now: t)
-        presenter?.hideAll()
+        crew?.hideAll()
         if let id = lastProductiveBundleID, let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first {
             app.activate()
         }
@@ -225,7 +225,7 @@ extension AppModel {
 
     func snoozeNudges() {
         coach.snooze(now: clock.now(), minutes: 10)
-        presenter?.hideAll()
+        crew?.hideAll()
     }
 
     var extensionsLeft: Int { max(0, settings.extensionsPerDay - extensionsUsed) }
@@ -235,12 +235,12 @@ extension AppModel {
         extensionsUsed += 1
         try? store.setValue(extensionsUsed, for: "ext-\(dayKey)", table: "meta")
         coach.extend(now: clock.now(), minutes: 5)
-        presenter?.hideAll()
+        crew?.hideAll()
     }
 
     func dismissCard() {
         coach.dismissCard(now: clock.now())
-        presenter?.hideAll()
+        crew?.hideAll()
     }
 
     func hideFrontApp() {
@@ -282,19 +282,21 @@ extension AppModel {
     }
 
     private func handle(_ commands: [NudgeCommand]) {
+        let cal = dayCal.calendar
         for c in commands {
             switch c {
-            case .banner(let kind, let key):
-                presenter?.showBanner(kind, itemKey: key)
-            case .notify(let t):
-                let left = budget.remainingMinutes
-                switch t {
-                case .fifty: notifier.post(id: "t50", title: "Half of today's budget used", body: "\(left) min left.", category: "budget")
-                case .eighty: notifier.post(id: "t80", title: "80% of today's budget used", body: "\(left) min left.", category: "budget")
-                case .hundred: notifier.post(id: "t100", title: "Budget used up", body: "Back to work?", category: "budget")
-                }
+            case .banner(.drift(let left), _):
+                send(CrewLines.drift(minutes: left, app: lastProductiveBundleID.map { displayName(bundleID: $0) }, tone: settings.tone, now: now))
+            case .banner(.meeting(let title, let minutes), _):
+                let start = events.first { $0.title == title && $0.start > now }?.start ?? now.addingTimeInterval(Double(minutes) * 60)
+                send(CrewLines.meeting(title: title, start: FBFormat.hhmm(start, calendar: cal), now: now))
+            case .banner(.cap(let item, let minutes), _): send(CrewLines.cap(item: Insights.prettyName(item), minutes: minutes, now: now))
+            case .notify(.hundred): break   // the used-up message says it
+            case .notify(let t): send(CrewLines.threshold(t.rawValue, left: budget.remainingMinutes, now: now))
             case .reminderCard:
-                presenter?.showReminderCard()
+                let m = CrewLines.usedUp(budget: budget.budgetMinutes, task: planActive ? currentTask?.title : nil, extensions: extensionsLeft, temperament: settings.temperament, now: now)
+                // Firm: only the first is an errand, the two-minute repeats are plain cards.
+                if usedUpSaidKey == dayKey { crew?.showCard(m) } else { usedUpSaidKey = dayKey; send(m) }
             case .hideApp:
                 hideFrontApp()
             }
@@ -307,8 +309,22 @@ extension AppModel {
         case .doneBlock: break
         case .backToWork: backToWork()
         case .snooze: snoozeNudges()
-        case .openDashboard: break
+        case .openDashboard:
+            if ref == "week" { dashboardSection = .week; dashboardDate = dayCal.calendar.date(byAdding: .day, value: -7, to: now); openReviewRequest = true }
+            NotificationCenter.default.post(name: .fbOpenDashboard, object: nil)
         }
+    }
+
+    /// "Your week is ready" once, in the morning of the first day of the week (spec I6).
+    func weeklyNotice() {
+        guard !demo, isPro, settings.weeklyReview, inWorkHours else { return }
+        let week = weekInterval(containing: now), key = dayCal.dayKey(for: week.start)
+        guard now.timeIntervalSince(week.start) < 3 * 86_400, store.value(String.self, for: "weekNotice", table: "meta") != key else { return }
+        try? store.setValue(key, for: "weekNotice", table: "meta")
+        let w = weekData(containing: week.start.addingTimeInterval(-86_400))
+        guard w.daysWithData >= 3, let score = w.score else { return }
+        let change = w.previousScore.map { score == $0 ? ", same as before" : ", \(score > $0 ? "up" : "down") \(abs(score - $0))" } ?? ""
+        notifier.post(id: "week", title: "Your week is ready", body: "Focus Score \(score)\(change).", category: "open")
     }
 
     func trialNotices() {

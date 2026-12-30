@@ -16,14 +16,18 @@ struct DayData {
 struct WeekData {
     var interval: DateInterval
     var days: [DaySummary]
+    var previousDays: [DaySummary]
     var score: Int?
     var previousScore: Int?
     var productive: TimeInterval
     var distracting: TimeInterval
+    var previousProductive: TimeInterval
+    var previousDistracting: TimeInterval
     var daysUnderBudget: Int
     var daysWithData: Int
     var bestDay: DaySummary?
     var longestStretch: TimeInterval
+    var previousLongest: TimeInterval { previousDays.map(\.longestFocus).max() ?? 0 }
 }
 
 struct AppRow: Identifiable, Hashable {
@@ -78,6 +82,23 @@ extension AppModel {
         return daySummary(forKey: key)?.focusScore
     }
 
+    // MARK: Pauses
+
+    func pauses(_ key: String) -> [DateInterval] {
+        let saved = store.value([PauseRecord].self, for: "pauses-\(key)", table: "meta") ?? []
+        return saved.filter { $0.end > $0.start }.map { DateInterval(start: $0.start, end: $0.end) }
+    }
+
+    /// A pause the user has already named is covered by a block.
+    func isLabelled(_ gap: DateInterval) -> Bool {
+        blocksToday.contains { $0.start < gap.end && $0.effectiveEnd(now: now) > gap.start }
+    }
+
+    func blockCaption(_ b: BlockInstance) -> String {
+        if let end = b.plannedEnd { return "\(FBFormat.short(max(0, end.timeIntervalSince(now)))) left" }
+        return FBFormat.short(now.timeIntervalSince(b.start))
+    }
+
     // MARK: Week and month
 
     func weekInterval(containing date: Date) -> DateInterval {
@@ -98,8 +119,9 @@ extension AppModel {
         let prev = prevKeys.map { daySummary(forKey: $0) ?? DaySummary(dayKey: $0) }
         let pp = prev.reduce(0) { $0 + $1.productive }, pd = prev.reduce(0) { $0 + $1.distracting }
         let withData = days.filter { $0.tracked > 600 }
-        return WeekData(interval: interval, days: days, score: Aggregator.focusScore(productive: p, distracting: d),
+        return WeekData(interval: interval, days: days, previousDays: prev, score: Aggregator.focusScore(productive: p, distracting: d),
                         previousScore: Aggregator.focusScore(productive: pp, distracting: pd), productive: p, distracting: d,
+                        previousProductive: pp, previousDistracting: pd,
                         daysUnderBudget: withData.filter { !$0.overBudget }.count, daysWithData: withData.count,
                         bestDay: days.filter { $0.focusScore != nil }.max { ($0.focusScore ?? 0) < ($1.focusScore ?? 0) },
                         longestStretch: days.map(\.longestFocus).max() ?? 0)
@@ -110,10 +132,6 @@ extension AppModel {
         guard let month = cal.dateInterval(of: .month, for: date) else { return [] }
         let keys = dayCal.keys(from: month.start.addingTimeInterval(3600 * 5), to: month.end.addingTimeInterval(-3600 * 5))
         return keys.map { k in daySummary(forKey: k).flatMap { $0.isEmpty ? nil : $0 } }
-    }
-
-    func weeklyInsights(_ w: WeekData) -> [Insights.Insight] {
-        Insights.week(summaries: w.days, calendar: dayCal.calendar, dayCalendar: dayCal)
     }
 
     // MARK: Apps and sites
@@ -160,56 +178,31 @@ extension AppModel {
 
     // MARK: Menu bar glyph (UI guideline 1A.1, 6)
 
+    /// One monochrome capsule: the fill is what is left. State is told by shape, never by colour.
     func updateMenuBar() {
-        let level = budget.level
-        enum Badge { case ring, triangle, filledTriangle, pause, block }
-        var badge = Badge.ring
-        var tint: NSColor?
-        if status == .paused { badge = .pause }
-        else if activeBlock != nil { badge = .block }
-        else if level == .exceeded { badge = .filledTriangle; tint = NSColor(red: 0xD0/255, green: 0x3B/255, blue: 0x3B/255, alpha: 1) }
-        else if frontCategory == .distracting && settings.productiveMode { badge = .triangle; tint = NSColor(red: 0xFA/255, green: 0xB2/255, blue: 0x19/255, alpha: 1) }
-        else if level == .warning { badge = .triangle; tint = NSColor(red: 0xFA/255, green: 0xB2/255, blue: 0x19/255, alpha: 1) }
-        let remaining = max(0, 1 - budget.fraction)
+        let paused = status == .paused, symbol = activeBlock?.symbol, left = max(0, 1 - budget.fraction)
         let hasDot = !newAppKeys.isEmpty
-
-        let size = NSSize(width: 38, height: 18)
-        let img = NSImage(size: size, flipped: false) { rect in
-            let ink = tint ?? NSColor.labelColor
-            let trackRect = NSRect(x: 1, y: 4, width: 24, height: 10)
-            let track = NSBezierPath(roundedRect: trackRect, xRadius: 5, yRadius: 5)
-            ink.withAlphaComponent(0.9).setStroke()
-            track.lineWidth = 1.2
-            track.stroke()
-            // Fill drains as the budget is used.
-            let inner = trackRect.insetBy(dx: 2.2, dy: 2.2)
-            let fillW = max(inner.height, inner.width * remaining)
-            if remaining > 0.001 {
-                let fill = NSBezierPath(roundedRect: NSRect(x: inner.minX, y: inner.minY, width: fillW, height: inner.height), xRadius: inner.height / 2, yRadius: inner.height / 2)
-                ink.setFill(); fill.fill()
-            }
-            // State badge: shape plus colour, never colour alone (N7).
-            let c = NSPoint(x: 32, y: 9)
-            ink.setStroke(); ink.setFill()
-            switch badge {
-            case .ring:
-                let p = NSBezierPath(ovalIn: NSRect(x: c.x - 3, y: c.y - 3, width: 6, height: 6)); p.lineWidth = 1.4; p.stroke()
-            case .triangle, .filledTriangle:
-                let p = NSBezierPath()
-                p.move(to: NSPoint(x: c.x, y: c.y + 4)); p.line(to: NSPoint(x: c.x + 4, y: c.y - 3)); p.line(to: NSPoint(x: c.x - 4, y: c.y - 3)); p.close()
-                p.lineWidth = 1.3; p.lineJoinStyle = .round
-                if badge == .filledTriangle { p.fill() } else { p.stroke() }
-            case .pause:
-                NSBezierPath(roundedRect: NSRect(x: c.x - 3.5, y: c.y - 3.5, width: 2.4, height: 7), xRadius: 1, yRadius: 1).fill()
-                NSBezierPath(roundedRect: NSRect(x: c.x + 1.1, y: c.y - 3.5, width: 2.4, height: 7), xRadius: 1, yRadius: 1).fill()
-            case .block:
-                let p = NSBezierPath(ovalIn: NSRect(x: c.x - 3.5, y: c.y - 3.5, width: 7, height: 7)); p.lineWidth = 1.4; p.stroke()
-                NSBezierPath(ovalIn: NSRect(x: c.x - 1.2, y: c.y - 1.2, width: 2.4, height: 2.4)).fill()
+        let img = NSImage(size: NSSize(width: hasDot ? 32 : 27, height: 18), flipped: false) { rect in
+            NSColor.black.set()
+            let body = NSRect(x: 1.5, y: 4, width: 24, height: 10)
+            let outline = NSBezierPath(roundedRect: body, xRadius: 5, yRadius: 5)
+            outline.lineWidth = 1.3
+            outline.stroke()
+            let inner = body.insetBy(dx: 2, dy: 2)
+            if paused {
+                for x in [body.midX - 3.5, body.midX + 1] { NSBezierPath(roundedRect: NSRect(x: x, y: body.midY - 3, width: 2.4, height: 6), xRadius: 1, yRadius: 1).fill() }
+            } else if let symbol, let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 7, weight: .bold)) {
+                let s = icon.size, k = min(1, 8 / s.height)
+                icon.draw(in: NSRect(x: body.midX - s.width * k / 2, y: body.midY - s.height * k / 2, width: s.width * k, height: s.height * k))
+            } else if left > 0.001 {
+                NSBezierPath(roundedRect: NSRect(x: inner.minX, y: inner.minY, width: max(inner.height, inner.width * left), height: inner.height), xRadius: inner.height / 2, yRadius: inner.height / 2).fill()
+            } else {
+                NSBezierPath(roundedRect: NSRect(x: inner.minX + 0.5, y: inner.minY, width: 2, height: inner.height), xRadius: 1, yRadius: 1).fill()
             }
             if hasDot { NSBezierPath(ovalIn: NSRect(x: rect.maxX - 4, y: rect.maxY - 5, width: 4, height: 4)).fill() }
             return true
         }
-        img.isTemplate = (tint == nil)
+        img.isTemplate = true
         img.accessibilityDescription = menuBarAccessibility
         menuBarImage = img
         menuBarText = settings.menuBarShowsText ? menuBarLabelText : nil
@@ -217,8 +210,8 @@ extension AppModel {
 
     var menuBarLabelText: String {
         if status == .paused { return "Paused" }
-        if budget.level == .exceeded { return "Over by \(FBFormat.short(budget.overBySec))" }
-        return "\(FBFormat.short(budget.remainingSec)) left"
+        if let end = activeBlock?.plannedEnd { return "\(max(0, Int((end.timeIntervalSince(now) / 60).rounded(.up)))) min" }
+        return budget.level == .exceeded ? "Used up" : "\(budget.remainingMinutes) min"
     }
 
     var menuBarAccessibility: String {

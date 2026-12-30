@@ -8,6 +8,31 @@ import FBCore
 enum Snapshotter {
     struct Shot { var name: String; var size: CGSize; var dark = false; var view: AnyView; var titled = false; var section: DashboardSection? }
 
+    /// `--only=desk`: one errand on the real desktop, about ten seconds. Saves each panel and prints where it stood.
+    private static func desk(_ model: AppModel, _ dir: String) async {
+        let m = CrewLines.drift(minutes: 11, app: "Xcode", tone: .neutral, now: model.now)
+        func report(_ step: String) {
+            let panels = NSApp.windows.filter { $0 is NSPanel && $0.isVisible && $0.alphaValue > 0 }
+            print("\(step): \(panels.count) panels \(panels.map { NSStringFromRect($0.frame) })")
+            for (i, p) in panels.enumerated() {
+                guard let v = p.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
+                v.cacheDisplay(in: v.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/desk-\(step)-\(i).png"))
+            }
+        }
+        func cpu() -> Double { var u = rusage(); getrusage(RUSAGE_SELF, &u); return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6 }
+        func measure(_ step: String, _ seconds: Double) async {
+            let c = cpu(); try? await Task.sleep(for: .seconds(seconds))
+            print(String(format: "%@: %.1f%% of one core", step, (cpu() - c) / seconds * 100))
+        }
+        await measure("no character", 3)
+        model.crew?.say(m)
+        await measure("arriving", 0.8); await measure("walking", 1.2); report("walking")
+        await measure("telling", 2); report("telling"); await measure("standing", 3)
+        model.crew?.hideAll()
+        try? await Task.sleep(for: .milliseconds(3500)); report("gone")
+    }
+
     static func run(model: AppModel, dir: String) async {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         let filter = CommandLine.arguments.first { $0.hasPrefix("--only=") }.map { String($0.dropFirst(7)).split(separator: ",").map(String.init) }
@@ -18,17 +43,27 @@ enum Snapshotter {
         }
         shots.append(dash(.today)); shots.append(dash(.today, dark: true))
         for s in [DashboardSection.week, .month, .plan, .apps, .blocks, .journey, .settings] { shots.append(dash(s)) }
-        shots.append(Shot(name: "popover", size: CGSize(width: 320, height: 640), view: AnyView(PopoverView().environment(model).background(Color(nsColor: .windowBackgroundColor)))))
-        shots.append(Shot(name: "popover-dark", size: CGSize(width: 320, height: 640), dark: true, view: AnyView(PopoverView().environment(model).background(Color(nsColor: .windowBackgroundColor)))))
-        shots.append(Shot(name: "nudges", size: CGSize(width: 420, height: 620), view: AnyView(
-            VStack(alignment: .leading, spacing: 32) {
-                NudgeBannerView(kind: .drift(minutesLeft: 11))
-                ReminderCardView()
-                NudgeBannerView(kind: .meeting(title: "Design review", minutes: 10))
-            }.padding(30).environment(model).background(Color(hex: 0xE9E9EE)))))
-        for p in 0..<8 {
-            shots.append(Shot(name: "onboarding-\(p + 1)", size: CGSize(width: 640, height: 560), view: AnyView(OnboardingView(startPage: p).environment(model).background(Color(nsColor: .windowBackgroundColor)))))
-        }
+        func shot(_ name: String, _ w: CGFloat, _ h: CGFloat, dark: Bool = false, _ v: some View) { shots.append(Shot(name: name, size: CGSize(width: w, height: h), dark: dark, view: AnyView(v.environment(model).themed(model)))) }
+        shot("popover", 380, 660, PopoverView()); shot("popover-dark", 380, 660, dark: true, PopoverView())
+        shot("start-block", 380, 520, StartBlockView {})
+        shot("away", 560, 304, AwayPanel(prompt: AwayPrompt(start: model.now.addingTimeInterval(-3900), end: model.now)))
+        let now = model.now
+        let messages = [CrewLines.drift(minutes: 11, app: "Xcode", tone: .neutral, now: now), CrewLines.usedUp(budget: 60, task: "Draft Q4 proposal", extensions: 2, temperament: .calm, now: now), CrewLines.meeting(title: "Design review", start: "16:00", now: now)]
+        shot("reminders", 460, 620, VStack(alignment: .leading, spacing: 24) {
+            ForEach(messages) { m in HStack(alignment: .top, spacing: 0) { CrewView(act: .gesture(m.kind.gesture)).frame(width: 128, height: 128); PaperTag(message: m, pointsLeft: true) } }
+            PlainCard(message: messages[0], answer: { _ in }, close: {})
+        }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(hex: 0x6B5550)))
+        shot("gestures", 1050, 640, LazyVGrid(columns: Array(repeating: GridItem(.fixed(170)), count: 6)) {
+            ForEach(CrewGesture.allCases, id: \.self) { g in VStack(spacing: 0) { CrewView(act: .gesture(g), look: CrewMember.allCases[abs(g.rawValue.count) % 4].look, still: true).frame(width: 170, height: 185); Text(g.rawValue) } }
+        }.background(Color(hex: 0x9FB0A8)))
+        shot("feelings", 1200, 430, LazyVGrid(columns: Array(repeating: GridItem(.fixed(165)), count: 7)) {
+            ForEach(Array(CrewFeeling.allCases.enumerated()), id: \.offset) { i, f in VStack(spacing: 0) { CrewView(act: .feeling(f), look: CrewMember.allCases[i % 4].look, still: true).frame(width: 165, height: 185); Text(f.words) } }
+        }.background(Color(hex: 0x9FB0A8)))
+        shot("make-character", 880, 640, MakeCharacterView {})
+        shot("pro", 440, 600, ProSheet())
+        for t in SettingsTab.allCases { shots.append(Shot(name: "settings-\(t.rawValue)", size: CGSize(width: 780, height: 720), view: AnyView(SettingsView(ownWindow: true).environment(model).themed(model).onAppear { model.settingsTab = t }), titled: true)) }
+        for p in 0..<9 { shot("onboarding-\(p + 1)", 720, 630, OnboardingView(startPage: p)) }
+        shots.append(Shot(name: "break", size: CGSize(width: 400, height: 600), view: AnyView(BreakView().environment(model).themed(model).onAppear { model.breakSession = BreakSession(.stretch, wheelchair: false) })))
 
         for shot in shots where filter == nil || filter!.contains(where: { shot.name.contains($0) }) {
             if let s = shot.section { model.dashboardSection = s }
@@ -40,6 +75,8 @@ enum Snapshotter {
             window.setContentSize(shot.size)
             window.appearance = NSAppearance(named: shot.dark ? .darkAqua : .aqua)
             window.isReleasedWhenClosed = false
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
             window.orderFrontRegardless()
             try? await Task.sleep(for: .milliseconds(1200))
             if let frame = window.contentView?.superview ?? window.contentView, let rep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) {
@@ -51,6 +88,7 @@ enum Snapshotter {
             window.orderOut(nil)
             window.contentViewController = nil
         }
+        if filter?.contains("desk") == true { await desk(model, dir) }
     }
 }
 

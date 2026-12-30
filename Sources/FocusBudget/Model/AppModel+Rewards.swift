@@ -9,16 +9,6 @@ struct ChestResult { var item: ShopItem?; var coins: Int }
 extension AppModel {
     var wallet: Int { coins }
     var journeyPosition: JourneyPosition { JourneyLogic.position(totalHours: journeyHours) }
-    var companionState: CompanionState {
-        if let b = activeBlock { return .joinsBlock(b.templateID ?? "") }
-        let hour = dayCal.calendar.component(.hour, from: now)
-        if !inWorkHours && (hour < 7 || hour >= 22) { return .sleepy }
-        if summary.isBalanced && now > workEnd.addingTimeInterval(-3600) { return .proud }
-        if let s = summary.longestFocusStart, summary.longestFocus >= 45 * 60, now.timeIntervalSince(s) < summary.longestFocus + 120,
-           liveSlices.last?.category == .productive { return .focused }
-        return .calm
-    }
-
     func startPlayful() {
         guard playfulOn else { return }
         loadRewards()

@@ -63,7 +63,7 @@ enum SelfTest {
 
         // Rewards: caps hold and ledger never double-pays.
         model.startTrial()
-        model.update { $0.playfulEnabled = true; $0.companion = .pip }
+        model.update { $0.playfulEnabled = true; $0.crewOn = true }
         model.reconcileRewards(); let first = store.walletCoins()
         model.reconcileRewards(); let second = store.walletCoins()
         check("rewards paid once", first == second && first > 0, "\(first) vs \(second)")

@@ -6,7 +6,9 @@ import FBStore
 /// (productive 4h 57m, distracting 49m, lunch block 1h 05m, neutral 36m, as of 15:42), a separate database
 /// and a fixed "now", so every screen can be seen without waiting a day.
 enum DemoSeeder {
-    static let storeURL: URL = Store.defaultURL(folder: "FocusBudgetDemo", file: "demo.sqlite")
+    /// Every run has its own folder, so demos can run at the same time.
+    static let storeURL: URL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("FocusBudgetDemo-\(ProcessInfo.processInfo.processIdentifier)").appendingPathComponent("demo.sqlite")
 
     static func prepare() throws -> (Store, OffsetClock, Date) {
         try? FileManager.default.removeItem(at: storeURL.deletingLastPathComponent())
@@ -30,8 +32,8 @@ enum DemoSeeder {
         s.onboardingDone = true
         s.role = .developer
         s.playfulEnabled = true
-        s.companion = .pip
-        s.companionName = "Pip"
+        s.crewOn = true
+        s.crewLook = CrewMember.mina.look
         s.calendarEnabled = true
         s.remindersEnabled = true
         s.calendarIDs = ["demo-work", "demo-personal"]

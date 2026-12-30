@@ -6,13 +6,6 @@ import Intents
 import FBCore
 import FBStore
 
-@MainActor
-protocol NudgePresenter: AnyObject {
-    func showBanner(_ kind: NudgeKind, itemKey: String)
-    func showReminderCard()
-    func hideAll()
-}
-
 struct AwayPrompt: Identifiable, Equatable {
     var id = UUID()
     var start: Date
@@ -39,8 +32,15 @@ final class AppModel {
     @ObservationIgnored let entitlements: EntitlementsService
     @ObservationIgnored var coach = Coach()
     @ObservationIgnored let hotKey = GlobalHotKey()
-    @ObservationIgnored weak var presenter: NudgePresenter?
-    @ObservationIgnored var nudgePanels: NudgePanelController?
+    @ObservationIgnored let hideKey = GlobalHotKey()
+    @ObservationIgnored let answerKey = GlobalHotKey()
+    @ObservationIgnored let blockKey = GlobalHotKey()
+    @ObservationIgnored var wasInWorkHours: Bool?
+    @ObservationIgnored var crew: CrewPresenter?
+    @ObservationIgnored var director = CrewDirector()
+    @ObservationIgnored var breakSaidAt: Date?
+    @ObservationIgnored var usedUpSaidKey = ""
+    @ObservationIgnored var taskSaidFor: Set<Date> = []
     @ObservationIgnored var held: RawSpan?
     @ObservationIgnored var loopTask: Task<Void, Never>?
     @ObservationIgnored var tickCount = 0
@@ -112,11 +112,17 @@ final class AppModel {
     var questProgress: [QuestProgress] = []
     var firstThirtyClean = false
 
+    // MARK: Crew
+    var breakSession: BreakSession?
+    var crewHiddenUntil: Date?
+    var notTodayKey: String?
+
     // MARK: Menu bar and misc
     var menuBarImage = NSImage()
     var menuBarText: String?
     var toast: String?
     var openAppsRequest = false
+    var openReviewRequest = false
     var settingsTab: SettingsTab = .general
     var dashboardSection: DashboardSection = .today
     var dashboardDate: Date?
@@ -293,6 +299,10 @@ final class AppModel {
         notifier.setUp()
         hotKey.action = { [weak self] in self?.toggleProductiveMode() }
         hotKey.register(letter: settings.hotkeyLetter)
+        hideKey.action = { [weak self] in self?.hideCrewForAnHour() }
+        hideKey.register(letter: "H")
+        blockKey.action = { [weak self] in self?.crew?.openStartBlock() }
+        blockKey.register(letter: "B")
         if !demo {
             let beat = store.value(Date.self, for: "heartbeat", table: "meta")
             let clean = store.value(Bool.self, for: "cleanExit", table: "meta") ?? true
@@ -354,6 +364,8 @@ final class AppModel {
 
         recompute()
         evaluateCoach()
+        runDirector()
+        crew?.refresh()
 
         if t.timeIntervalSince(lastMinuteWork) >= 60 {
             lastMinuteWork = t
@@ -374,6 +386,9 @@ final class AppModel {
         Task { await refreshReminders() }
         recomputePlan()
         reconcileRewards()
+        crewMinute()
+        modeByWorkHours()
+        weeklyNotice()
         trialNotices()
         applyTrackerConfig()
     }
@@ -388,7 +403,7 @@ final class AppModel {
             reloadBlocks()
             if !announcedBlockEnd.contains(b.id) {
                 announcedBlockEnd.insert(b.id)
-                notifier.post(id: "block-\(b.id)", title: "\(b.name) finished", body: "Ready to get back?", category: "blockEnd")
+                send(CrewLines.blockDone(b.name, now: t))
             }
             fillBlocks(upTo: t)
         }
@@ -421,6 +436,7 @@ final class AppModel {
         extensionsUsed = store.value(Int.self, for: "ext-\(dayKey)", table: "meta") ?? 0
         classifiedToday = store.value(Int.self, for: "classified-\(dayKey)", table: "meta") ?? 0
         newAppKeys = store.value([String].self, for: "newApps", table: "meta") ?? []
+        notTodayKey = store.value(String.self, for: "notToday", table: "meta")
         let prevKey = dayCal.key(dayKey, offsetBy: -1)
         yesterdayScore = store.summaries(keys: [prevKey])[prevKey]?.focusScore ?? computedSummary(forKey: prevKey)?.focusScore
         recompute()

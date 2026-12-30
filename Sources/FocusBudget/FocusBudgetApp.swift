@@ -29,9 +29,9 @@ struct FocusBudgetApp: App {
         Window("Focus Budget", id: "dashboard") {
             DashboardView().environment(model).themed(model)
         }
-        .defaultSize(width: 1080, height: 720)
+        .defaultSize(width: 1120, height: 760)
+        .windowStyle(.hiddenTitleBar)
         .defaultLaunchBehavior(.suppressed)
-        .windowToolbarStyle(.unified)
 
         Window("Welcome to Focus Budget", id: "onboarding") {
             OnboardingView().environment(model).themed(model)
@@ -41,13 +41,19 @@ struct FocusBudgetApp: App {
         .defaultLaunchBehavior(.suppressed)
 
         Settings {
-            SettingsView().environment(model).themed(model)
+            SettingsView(ownWindow: true).environment(model).themed(model)
         }
+        .windowStyle(.hiddenTitleBar)
     }
 
     @MainActor static func makeModel() -> AppModel {
         let args = CommandLine.arguments
-        if args.contains("--demo"), let (store, clock, now) = try? DemoSeeder.prepare() {
+        if args.contains("--demo") {
+            // Never fall through to the real database: a demo that cannot start must stop.
+            guard let (store, clock, now) = try? DemoSeeder.prepare() else {
+                FileHandle.standardError.write(Data("The demo database could not be opened.\n".utf8))
+                exit(1)
+            }
             let m = AppModel(store: store, clock: clock, demo: true, purchases: SimulatedPurchaseProvider(),
                              demoTrialStart: now.addingTimeInterval(-5 * 86_400))
             if let arg = args.first(where: { $0.hasPrefix("--open=") }), let s = DashboardSection(rawValue: String(arg.dropFirst(7))) { m.dashboardSection = s }
@@ -59,10 +65,12 @@ struct FocusBudgetApp: App {
 }
 
 extension View {
-    /// Appearance and accent from Settings. Chart colours do not follow the accent (guideline 5.1).
+    /// Appearance and live colour from Settings (guideline 5.1).
     func themed(_ model: AppModel) -> some View {
-        self
-            .tint(model.settings.accent.color)
+        let live = LiveColour(model.settings.liveColour)
+        return self
+            .environment(\.live, live)
+            .tint(live.mark)
             .preferredColorScheme(model.settings.appearance.scheme)
     }
 }
@@ -82,8 +90,7 @@ struct MenuBarLabel: View {
         .task {
             guard !started else { return }
             started = true
-            model.nudgePanels = NudgePanelController(model: model)
-            model.presenter = model.nudgePanels
+            model.crew = CrewController(model: model)
             model.start()
             if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--snapshot=") }) {
                 try? await Task.sleep(for: .seconds(2))
@@ -120,6 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor func applicationWillTerminate(_ notification: Notification) {
         AppDelegate.model?.shutdown()
+        if AppDelegate.model?.demo == true { try? FileManager.default.removeItem(at: DemoSeeder.storeURL.deletingLastPathComponent()) }
     }
 }
 
