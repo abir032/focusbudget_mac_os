@@ -113,6 +113,12 @@ struct AppsView: View {
         .contextMenu {
             Button("Set a daily cap…") { if model.isPro { capSheet = r } else { proSheet = true } }
             Button("Exclude from tracking") { exclude([r]) }
+            if r.host == nil {
+                let on = model.settings.countWhileIdleBundleIDs.contains(r.bundleID)
+                Button(on ? "Stop counting while idle" : "Count as active while idle") {
+                    model.update { s in if on { s.countWhileIdleBundleIDs.removeAll { $0 == r.bundleID } } else { s.countWhileIdleBundleIDs.append(r.bundleID) } }
+                }
+            }
             Divider()
             Button("Delete recorded time", role: .destructive) { model.deleteData(itemKey: r.key) }
         }

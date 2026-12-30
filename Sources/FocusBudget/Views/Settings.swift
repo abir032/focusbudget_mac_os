@@ -311,6 +311,7 @@ private struct GeneralTab: View {
 
 private struct BudgetTab: View {
     @Environment(AppModel.self) private var model
+    @State private var editIdle = false
     var body: some View {
         SettingsGroup(title: "Distraction budget") {
             slider("Weekdays", \.weekdayBudgetMin)
@@ -327,8 +328,14 @@ private struct BudgetTab: View {
         SettingsGroup(title: "Time away") {
             MenuRow(title: "Pause when I’m idle for", options: [1, 2, 3, 5, 10, 15, 30].map { ($0, $0 == 1 ? "1 minute" : "\($0) minutes") }, value: model.binding(\.idleThresholdMin))
             MenuRow(title: "Ask what I was doing after", options: [5, 10, 15, 30, 60, 120].map { ($0, "\($0) minutes") }, value: model.binding(\.awayPromptMin))
-            Quiet("Video players and calls count as active while you watch: \(ChartWords.list(model.settings.countWhileIdleBundleIDs.prefix(4).map { model.displayName(bundleID: $0) })) and others.")
+            SettingsRow(title: "Count as active while idle", detail: idleApps) { Button("Edit…") { editIdle = true }.buttonStyle(.outline(height: 28)) }
         }
+        .sheet(isPresented: $editIdle) { IdleAppsSheet() }
+    }
+    private var idleApps: String {
+        let ids = model.settings.countWhileIdleBundleIDs
+        guard !ids.isEmpty else { return "No apps" }
+        return ids.count > 3 ? "\(ids.prefix(3).map { model.displayName(bundleID: $0) }.joined(separator: ", ")) and \(ids.count - 3) more" : ids.map { model.displayName(bundleID: $0) }.joined(separator: ", ")
     }
     private func slider(_ t: String, _ kp: WritableKeyPath<AppSettings, Int>) -> some View {
         SettingsRow(title: t) { InkSlider(value: model.binding(kp), range: 0...180, label: t); Text("\(model.settings[keyPath: kp]) min").fontWeight(.semibold).monospacedDigit().frame(width: 64, alignment: .trailing) }
@@ -604,6 +611,42 @@ private struct ExcludedSheet: View {
             HStack { Spacer(); Button("Done") { dismiss() }.buttonStyle(.ink).keyboardShortcut(.defaultAction) }
         }
         .padding(24).frame(width: 440).background(FB.Ink.paper)
+    }
+}
+
+/// Watching a video or sitting in a call is not being away (spec T2).
+private struct IdleAppsSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var problem: String?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Count as active while idle").font(.system(size: 17, weight: .semibold))
+            Text("Time in these apps goes on counting when you don’t touch the keyboard or mouse. Good for video players, calls and presentations.").foregroundStyle(FB.Ink.ink2).fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(model.settings.countWhileIdleBundleIDs, id: \.self) { b in
+                        SettingsRow(title: model.displayName(bundleID: b)) { Button("Remove") { model.update { $0.countWhileIdleBundleIDs.removeAll { $0 == b } } }.buttonStyle(.quietLink) }
+                    }
+                }
+            }.frame(height: 240)
+            if let problem { Text(problem).foregroundStyle(FB.Ink.ink2) }
+            HStack {
+                Button("Add an app…") { add() }.buttonStyle(.outline)
+                Spacer()
+                Button("Done") { dismiss() }.buttonStyle(.ink).keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(24).frame(width: 440).background(FB.Ink.paper)
+    }
+    private func add() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]; panel.allowsMultipleSelection = true
+        panel.directoryURL = URL(fileURLWithPath: "/Applications"); panel.prompt = "Add"
+        guard panel.runModal() == .OK else { return }
+        let ids = panel.urls.compactMap { Bundle(url: $0)?.bundleIdentifier }
+        problem = ids.count < panel.urls.count ? "One of those has no app identifier, so it can’t be added." : nil
+        model.update { s in for id in ids where !s.countWhileIdleBundleIDs.contains(id) { s.countWhileIdleBundleIDs.append(id) } }
     }
 }
 
