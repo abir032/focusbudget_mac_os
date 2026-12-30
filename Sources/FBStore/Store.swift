@@ -275,6 +275,16 @@ public final class Store: @unchecked Sendable {
         }
     }
 
+    /// Removes a block and the time that was filled in for it. What was used on the Mac stays.
+    public func deleteBlock(_ b: BlockInstance) throws {
+        try sync {
+            try db.transaction {
+                _ = try db.run("DELETE FROM block_instance WHERE id = ?", [.int(b.id)])
+                _ = try db.run("DELETE FROM activity WHERE bundle_id = 'fb.block' AND start_utc >= ?", [.int(Int64(b.start.timeIntervalSince1970))])
+            }
+        }
+    }
+
     public func blocks(from: Date, to: Date) -> [BlockInstance] {
         (try? sync {
             try db.query("""

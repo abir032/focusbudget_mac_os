@@ -107,7 +107,7 @@ extension AppModel {
         let rows = store.planItems(dayKey: dayKey).filter { $0.state == "open" }.sorted { $0.position < $1.position }
         var entries: [FocusListEntry] = []
         for (i, r) in rows.enumerated() {
-            let item = reminders.first { $0.id == r.reminderID } ?? (demo ? demoReminder(r.reminderID) : nil)
+            let item = (reminders + ownTasks).first { $0.id == r.reminderID } ?? (demo ? demoReminder(r.reminderID) : nil)
             entries.append(FocusListEntry(id: r.reminderID, item: item, focusSec: r.focusSec, isNow: i == 0))
         }
         // A completed or deleted reminder leaves the list within a few seconds; its counted time stays.
@@ -119,7 +119,7 @@ extension AppModel {
             let gone = removed.map { Store.PlanItemRow(reminderID: $0.reminderID, position: 99, focusSec: $0.focusSec, state: "removed") }
             try? store.savePlanItems(dayKey: dayKey, items: keep + gone)
             entries = keep.enumerated().map { i, r in
-                FocusListEntry(id: r.reminderID, item: reminders.first { $0.id == r.reminderID } ?? (demo ? demoReminder(r.reminderID) : nil), focusSec: r.focusSec, isNow: i == 0)
+                FocusListEntry(id: r.reminderID, item: (reminders + ownTasks).first { $0.id == r.reminderID } ?? (demo ? demoReminder(r.reminderID) : nil), focusSec: r.focusSec, isNow: i == 0)
             }
         }
         focusList = entries
@@ -154,6 +154,7 @@ extension AppModel {
     }
 
     func markDone(_ id: String) {
+        if ownTasks.contains(where: { $0.id == id }) { removeFromFocusList(id); return }
         guard settings.markDoneEnabled, planService.markDone(id: id) else { return }
         removeFromFocusList(id)
         reminders.removeAll { $0.id == id }

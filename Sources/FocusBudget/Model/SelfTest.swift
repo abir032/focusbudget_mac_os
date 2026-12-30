@@ -106,6 +106,53 @@ enum SelfTest {
         seen.presenting = true
         check("never over a presentation", !PresencePolicy.mayBeSeen(seen))
 
+        // Commands typed to the character
+        let facts = CommandFacts(blocks: BlockTemplate.presets + [BlockTemplate(id: "x", name: "Client calls", symbol: "phone", defaultMin: 50)], running: false, paused: false)
+        func meaning(_ s: String) -> String {
+            switch CommandParser.parse(s, facts).first {
+            case .block(let b, let m): "\(b.name) \(m)"
+            case .more(let m): "more \(m)"
+            case .task(let t): "task \(t)"
+            case .open(let o): "open \(o)"
+            case .pause(let m): "pause \(m ?? 0)"
+            case let c?: "\(c)"
+            case nil: "nothing"
+            }
+        }
+        for (text, means) in [("gym for 2 hours", "Gym 120"), ("focus 25", "Focus 25"), ("work 1.5h", "Focus 90"), ("work out", "Gym 90"), ("lunch", "Lunch 60"), ("prayer", "Prayer 15"), ("client calls 40", "Client calls 40"),
+                              ("Client calls", "Client calls 50"), ("half an hour walk", "Walk 30"), ("1h 30m reading", "Reading 90"), ("stop", "stop"), ("done", "stop"), ("pause", "pause 0"), ("pause 30", "pause 30"), ("resume", "resume"),
+                              ("how much is left", "left"), ("what’s next", "next"), ("add call the bank", "task call the bank"), ("Remind me to buy milk to my list", "task buy milk"), ("10 more minutes", "more 10"), ("add 10 minutes", "more 10"),
+                              ("hide", "hide"), ("open week", "open week"), ("gy", "Gym 90"), ("greatest", "nothing"), ("asdf", "nothing"), ("focus 9999", "Focus 25")] {
+            check("“\(text)”", meaning(text) == means, meaning(text))
+        }
+
+        // Carried out, and taken back
+        clock.current = at(12, 30); model.now = clock.current; model.recompute()
+        func undo(_ a: CommandAnswer) { _ = a.buttons.first?.act() }
+        let offline = model.summary.offline
+        check("row says until when", model.commandRows("gym for 2 hours").first.map { $0.detail == "2 hours, until 14:30" } ?? false, model.commandRows("gym for 2 hours").first?.detail ?? "")
+        let gym = model.carryOut(model.commandRows("gym for 2 hours")[0].command)
+        check("“gym for 2 hours” starts it", model.activeBlock?.plannedMin == 120 && gym.text == "Gym until 14:30.", gym.text)
+        let lunch = model.carryOut(model.commandRows("lunch")[0].command)
+        undo(lunch); check("undo goes back to the block before", model.activeBlock?.name == "Gym" && model.activeBlock?.end == nil)
+        clock.current = at(12, 31); model.now = clock.current; model.fillBlocks(upTo: clock.current)
+        undo(gym); model.recompute()
+        check("undo leaves nothing", model.activeBlock == nil && model.summary.offline == offline, "\(model.summary.offline) vs \(offline)")
+        let more = model.carryOut(.more(10))
+        check("more minutes ask first", model.budgetMinToday == 60)
+        let added = more.buttons[0].act(); check("more minutes, today only", model.budgetMinToday == 70 && model.settings.weekdayBudgetMin == 60, "\(model.budgetMinToday)")
+        undo(added!); check("more minutes taken back", model.budgetMinToday == 60)
+        model.update { $0.nudgeLevel = .strict; $0.extensionsPerDay = 1 }
+        _ = model.carryOut(.more(10)).buttons[0].act()
+        check("Strict keeps its daily limit", model.carryOut(.more(10)).buttons.isEmpty && model.budgetMinToday == 70)
+        undo(model.carryOut(.pause(nil))); check("pause taken back", !model.isPaused)
+        model.update { $0.remindersEnabled = true }
+        let task = model.carryOut(.task("call the zebra bank"))
+        check("task on today’s list", model.currentTask?.title == "call the zebra bank", task.text)
+        model.persistSummary()
+        check("typed words are not stored", [store.url.path, store.url.path + "-wal"].allSatisfy { (FileManager.default.contents(atPath: $0) ?? Data()).range(of: Data("zebra".utf8)) == nil })
+        undo(task); check("task taken off", model.focusList.isEmpty)
+
         check("trial started on first Pro use", { if case .trial = model.entitlements.status { true } else { false } }())
 
         print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) CHECK(S) FAILED")

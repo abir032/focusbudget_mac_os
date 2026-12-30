@@ -26,6 +26,8 @@ extension AppModel {
 
     func pauseUntilResumed() { beginPause(until: .distantFuture) }
 
+    func pauseAgain(until: Date) { beginPause(until: until) }
+
     private func beginPause(until: Date) {
         let t = clock.now()
         tracker.flush(at: t)
@@ -88,6 +90,20 @@ extension AppModel {
         try? store.update(b)
         reloadBlocks()
         fillBlocks(upTo: t)
+        recompute()
+        updateMenuBar()
+    }
+
+    /// Undo of a start (spec CH16): as if the block had never been, and the one before it goes on.
+    func takeBack(_ b: BlockInstance, restoring before: BlockInstance?) {
+        let t = clock.now()
+        try? store.deleteBlock(b)
+        todaySlices.removeAll { $0.bundleID == "fb.block" && $0.start >= b.start }
+        if var p = before { p.end = nil; try? store.update(p) }
+        reloadBlocks()
+        // After that, so that the last seconds are counted as what they were.
+        tracker.flush(at: t)
+        commitHeld()
         recompute()
         updateMenuBar()
     }

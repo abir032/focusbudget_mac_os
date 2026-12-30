@@ -94,6 +94,10 @@ final class AppModel {
     var trackingGap: DateInterval?
     var newAppKeys: [String] = []
     var extensionsUsed = 0
+    /// Minutes added to the budget for today only.
+    var extraBudgetMin = 0
+    /// Tasks typed to the character. Their words stay in memory and are gone after a restart: titles are never stored.
+    var ownTasks: [ReminderItem] = []
     var classifiedToday = 0
 
     // MARK: Today plan (titles live in memory only)
@@ -198,13 +202,14 @@ final class AppModel {
     }
 
     /// Meeting-aware budget (W11) when switched on, otherwise the number the user set.
-    var budgetMinToday: Int {
+    var budgetMinToday: Int { plannedBudgetMin + extraBudgetMin }
+    private var plannedBudgetMin: Int {
         guard settings.meetingAwareBudget, planActive, settings.calendarEnabled else { return baseBudgetMin }
         return BudgetEngine.meetingAwareBudget(baseMin: baseBudgetMin, workMinutes: settings.workHours.lengthMinutes, meetingMinutes: meetingMinutesToday)
     }
 
     var budgetNote: String? {
-        guard settings.meetingAwareBudget, budgetMinToday != baseBudgetMin else { return nil }
+        guard settings.meetingAwareBudget, plannedBudgetMin != baseBudgetMin else { return nil }
         return "Budget \(budgetMinToday)m today, \(FBFormat.short(Double(meetingMinutesToday) * 60)) of meetings"
     }
 
@@ -424,7 +429,7 @@ final class AppModel {
         yesterdayScore = summary.focusScore
         dayKey = key
         autoStartedWindows = []; startedScheduled = []; startedFromCalendar = []
-        extensionsUsed = 0; classifiedToday = 0
+        extensionsUsed = 0; classifiedToday = 0; ownTasks = []
         loadDay()
         reconcileRewards()
         refreshPlan()
@@ -441,6 +446,7 @@ final class AppModel {
         reloadBlocks()
         rules = store.rules()
         extensionsUsed = store.value(Int.self, for: "ext-\(dayKey)", table: "meta") ?? 0
+        extraBudgetMin = store.value(Int.self, for: "extra-\(dayKey)", table: "meta") ?? 0
         classifiedToday = store.value(Int.self, for: "classified-\(dayKey)", table: "meta") ?? 0
         newAppKeys = store.value([String].self, for: "newApps", table: "meta") ?? []
         notTodayKey = store.value(String.self, for: "notToday", table: "meta")
