@@ -1,0 +1,33 @@
+# Focus Budget
+
+A macOS 26 menu-bar app (Swift package, SwiftUI and AppKit, no third-party code). It measures where Mac time goes and keeps everything on the Mac.
+
+## Layout
+
+- `Sources/FBCore`: pure logic. No UI and no I/O. Put rules here so they can be tested.
+- `Sources/FBStore`: SQLite.
+- `Sources/FocusBudget`: the app. `Design/` has shared views and the living scene, `Views/` the screens, `Model/` the `AppModel`, `Services/` the system adapters.
+- `docs/design-package`: spec, architecture and UI guidelines, version 0.5. `docs/plans`: plans for later versions.
+
+## Commands
+
+- Build the app: `scripts/build-app.sh`
+- Unit tests: `swift build --build-tests && swift test --skip-build --parallel`
+- Everything to run before calling work done: the `verify` skill in `.claude/skills/verify`
+
+## Rules
+
+- Window titles, calendar titles and reminder titles are never stored. The app makes no network calls of its own.
+- Rewards come only from real work and healthy habits, and buy only cosmetics.
+- The living scene never takes statistics as input. It is not a reward and not a sign of how the day went. Its motion rules are in `SceneMotion` and its timings in `SceneTiming`.
+- Data colours (`FB.Data`) are fixed per category. Do not use them for decoration.
+
+## Keep up to date
+
+- Every change a user or developer would notice gets a line in `CHANGELOG.md` under "Unreleased", in the same change.
+- When a plan step is finished, update its state in `docs/plans`.
+- When a command, folder or rule here changes, update this file.
+
+## Known issues
+
+- `--selftest` fails 2 of 15 checks ("rewards paid once" and "trial started on first Pro use"). Both also fail on commit 9592a65. The cause is not known yet.

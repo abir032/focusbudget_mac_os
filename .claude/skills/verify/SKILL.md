@@ -1,0 +1,13 @@
+---
+name: verify
+description: Build and check Focus Budget before calling a change done. Use after changing Swift code, resources or the build script.
+---
+
+1. Unit tests: `swift build --build-tests && swift test --skip-build --parallel`
+2. App bundle: `scripts/build-app.sh`
+3. Model checks: `"build/Focus Budget.app/Contents/MacOS/FocusBudget" --selftest`. Compare failures with "Known issues" in `CLAUDE.md`.
+4. Screens: run the same binary with `--demo --snapshot=<temp dir> --only=<screen>` and look at the PNG files. Glass and the sidebar do not show in snapshots.
+5. Scene changes only: run it with `--scene-frames=<temp dir>`, look at the PNG files, and compare the printed cost with `docs/plans/0.11-living-place.md`.
+6. Add a line to `CHANGELOG.md`.
+
+Steps 3 to 5 need step 2 first and can then run at the same time. Report any step that was skipped.
