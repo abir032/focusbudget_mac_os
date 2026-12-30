@@ -141,7 +141,7 @@ struct ActivityCorner: View {
                 Text(words.1).foregroundStyle(FB.Ink.ink2).fixedSize(horizontal: false, vertical: true)
             }
             HStack(alignment: .bottom, spacing: room == .wide ? 14 : 10) {
-                CrewStage(act: pick.map { .gesture($0.gesture) } ?? model.crewAlongside, figure: 186, pierWidth: room == .wide ? 128 : 108, pierHeight: 50, pierShows: 34, showsCrew: model.settings.crewOn)
+                CrewStage(act: pick.map { .gesture($0.gesture) } ?? model.crewAlongside, figure: 186, pierWidth: room == .wide ? 128 : 108, pierHeight: 50, pierShows: 34, plays: 2, showsCrew: model.settings.crewOn)
                     .frame(width: room == .wide ? 146 : 122, height: 222)
                 if !quiet, model.activeBlock == nil, !model.suggestionsOff {
                     VStack(alignment: .leading, spacing: 2) {

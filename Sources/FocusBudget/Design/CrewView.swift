@@ -91,6 +91,16 @@ class CrewNSView: NSView {
     func squashOnce() { if !reduceMotion { squashSpeed = -4.2; wake() } }
     func hangStraight() { turn = 0; turnSpeed = 0; show() }
 
+    /// How often a looping movement plays before it rests. Nil goes on for as long as it is asked to.
+    var plays: Int?
+    private var playSeconds: Double? {
+        guard let plays, case .gesture(let g) = act, g.loops else { return nil }
+        return Double(plays) * (g == .walk ? 5 * g.duration : g.duration) / speed      // five steps make one walk
+    }
+    /// What it does now: after its last play it only stands and blinks.
+    private var current: CrewAct { playSeconds.map { CACurrentMediaTime() - started > $0 } == true ? .gesture(.stand) : act }
+    func playAgain() { if current != act { started = CACurrentMediaTime(); wake() } }
+
     /// The pendulum and the landing, with the prototype's springs.
     private func swing(_ dt: Double) -> Bool {
         if held {
@@ -213,6 +223,10 @@ class CrewNSView: NSView {
     private func loopWalk() {
         link?.invalidate(); link = nil
         looping = true; loopStarted = started; shownLevel = level
+        if let playSeconds {
+            let began = started
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, playSeconds - (CACurrentMediaTime() - began)) + 0.02) { [weak self] in if let self, self.looping, self.started == began { self.wake() } }
+        }
         let phase = loopPhase
         layers.loop(seconds: CrewGesture.walk.duration / speed, from: phase, frames: 24) { p in
             now = CrewGesture.walk.pose(at: p * CrewGesture.walk.duration * 0.99999)
@@ -246,12 +260,13 @@ class CrewNSView: NSView {
     private func rest() {
         link?.invalidate(); link = nil
         // Often enough for its eyes while the cursor is in use, every two seconds when it is not.
+        let act = current
         let now = CACurrentMediaTime(), wait = act.watchesCursor && now - cursorMoved < 4 ? 0.25 : min(2, max(0.05, nextBlink - now))
         let t = Timer(timeInterval: wait, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let m = NSEvent.mouseLocation
-                if self.act.watchesCursor, hypot(m.x - self.cursor.x, m.y - self.cursor.y) > 6 { self.cursorMoved = CACurrentMediaTime(); self.wake() }
+                if act.watchesCursor, hypot(m.x - self.cursor.x, m.y - self.cursor.y) > 6 { self.cursorMoved = CACurrentMediaTime(); self.wake() }
                 else if CACurrentMediaTime() >= self.nextBlink { self.wake() }
                 else { self.rest() }
             }
@@ -265,6 +280,7 @@ class CrewNSView: NSView {
     /// One frame. `--only=play` calls it itself, because a display that is off sends none.
     func tick(at t: Double) {
         guard mayMove else { wake(); return }
+        let act = current
         let dt = last == 0 ? 1 / 30 : min(0.05, t - last)
         last = t
         let travelling = advance(dt), swinging = swing(dt) || travelling
@@ -416,6 +432,8 @@ struct CrewStage: View {
     var focus = CGPoint(x: 0.62, y: 0.5)
     /// Set for scenes that should stay plain water, such as the popover.
     var calm = false
+    /// How often a movement plays before the character rests.
+    var plays: Int?
     var showsCrew = true
     /// Keeps moving while its window is behind another app.
     var always = false
@@ -434,7 +452,7 @@ struct CrewStage: View {
                 if showsCrew {
                     let feet = pierShows - pierHeight * 0.3
                     let home = CGPoint(x: g.size.width * x, y: g.size.height - feet)
-                    StageCrew(act: act, look: look, link: link, words: words, always: always, figure: figure, home: home, pier: home.x - pierWidth / 2...home.x + pierWidth / 2)
+                    StageCrew(act: act, look: look, link: link, words: words, always: always, plays: plays, figure: figure, home: home, pier: home.x - pierWidth / 2...home.x + pierWidth / 2)
                     if let line = words.line ?? model.jobLine {
                         Text(line).font(.system(size: 12, weight: .medium)).foregroundStyle(FB.Ink.ink).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 10).padding(.vertical, 7)

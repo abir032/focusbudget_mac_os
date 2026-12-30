@@ -29,6 +29,7 @@ class TouchCrewView: CrewNSView {
     }
     override func mouseMoved(with e: NSEvent) {
         let p = convert(e.locationInWindow, from: nil), b = bodyRect
+        if b.contains(p) { playAgain() }
         if b.contains(p), p.y < b.minY + b.height * 0.19 { stroked(e.deltaX) }
     }
     override func mouseDown(with e: NSEvent) { pressed = NSEvent.mouseLocation; dragging = false; path = [] }
@@ -106,6 +107,13 @@ final class StageCrewNSView: TouchCrewView {
         shade.path = CGPath(ellipseIn: CGRect(x: p.x - figure * 0.17, y: home.y - 5, width: figure * 0.34, height: 9), transform: nil)
         CATransaction.commit()
     }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: nil)
+        if let window { NotificationCenter.default.addObserver(self, selector: #selector(cameToFront), name: NSWindow.didBecomeKeyNotification, object: window) }
+    }
+    @objc private func cameToFront() { playAgain() }
 
     // MARK: Words and feelings
 
@@ -242,13 +250,14 @@ struct StageCrew: NSViewRepresentable {
     var link: StageLink
     var words: StageWords
     var always = false
+    var plays: Int?
     var figure: CGFloat
     var home: CGPoint
     var pier: ClosedRange<Double>
 
     func makeNSView(context: Context) -> StageCrewNSView { StageCrewNSView(frame: .zero) }
     func updateNSView(_ v: StageCrewNSView, context: Context) {
-        v.inWindow = !always
+        v.inWindow = !always; v.plays = plays
         v.model = model; v.words = words
         v.stage = link; link.crew = v
         v.strap = NSColor(live.mark)
