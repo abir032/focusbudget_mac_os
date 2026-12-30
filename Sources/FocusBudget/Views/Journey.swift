@@ -13,7 +13,10 @@ struct JourneyView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                JourneyMap().frame(height: 210)
+                VStack(alignment: .leading, spacing: 18) {
+                    JourneyScene().frame(height: 230)
+                    RegionProgress()
+                }
                 HStack(alignment: .top, spacing: 44) {
                     left.frame(width: 330, alignment: .leading)
                     right.frame(maxWidth: .infinity, alignment: .leading)
@@ -127,8 +130,8 @@ struct JourneyView: View {
     @ViewBuilder private func preview(_ item: ShopItem) -> some View {
         switch item.category {
         case .outfit: CompanionView(character: model.settings.companion == .none ? .pip : model.settings.companion, state: .calm, equipped: [item], name: item.name, width: 64)
-        case .backdrop: RoundedRectangle(cornerRadius: 10, style: .continuous).fill(JourneyMap.palette(for: item.id).ground).padding(14)
-                .overlay { Circle().fill(JourneyMap.palette(for: item.id).sun).frame(width: 14, height: 14).offset(x: 18, y: -14) }
+        case .backdrop: RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BackdropPalette.colors(for: item.id).ground).padding(14)
+                .overlay { Circle().fill(BackdropPalette.colors(for: item.id).sun).frame(width: 14, height: 14).offset(x: 18, y: -14) }
         case .capsuleSkin: BudgetCapsulePreview(skin: item.id).padding(14)
         }
     }
@@ -166,100 +169,100 @@ struct BudgetCapsulePreview: View {
     }
 }
 
-/// The map is illustration. No text inside the artwork; names sit on top as live text (localisable).
-struct JourneyMap: View {
+/// Colours for the backdrop tiles in the wardrobe.
+enum BackdropPalette {
+    static func colors(for backdrop: String) -> (ground: Color, sun: Color) {
+        switch backdrop {
+        case "dusk": (Color(hex: 0xC9B4B8), Color(hex: 0xF0B889))
+        case "meadow-day": (Color(hex: 0xA9CB8C), Color(hex: 0xF8E7A6))
+        case "night-sky": (Color(hex: 0x3A4668), Color(hex: 0xF3EBC8))
+        default: (Color(hex: 0xDADDCB), Color(hex: 0xF6E3C4))
+        }
+    }
+}
+
+/// The living place at the top of the Journey (0.11). The light follows the clock, unless a backdrop is worn.
+struct JourneyScene: View {
     @Environment(AppModel.self) private var model
 
-    struct Palette { var sky: Color; var far: Color; var mid: Color; var near: Color; var sun: Color; var ground: Color; var ink: Color }
-    static func palette(for backdrop: String?) -> Palette {
-        switch backdrop {
-        case "dusk": Palette(sky: Color(hex: 0xE9D5C9), far: Color(hex: 0xC9B4B8), mid: Color(hex: 0xA897A8), near: Color(hex: 0x8B7C99), sun: Color(hex: 0xF0B889), ground: Color(hex: 0xC9B4B8), ink: Color(hex: 0x3A3040))
-        case "meadow-day": Palette(sky: Color(hex: 0xE4F0DA), far: Color(hex: 0xCADFB4), mid: Color(hex: 0xA9CB8C), near: Color(hex: 0x8DB873), sun: Color(hex: 0xF8E7A6), ground: Color(hex: 0xA9CB8C), ink: Color(hex: 0x2F3B26))
-        case "night-sky": Palette(sky: Color(hex: 0x2B3552), far: Color(hex: 0x3A4668), mid: Color(hex: 0x465580), near: Color(hex: 0x56668F), sun: Color(hex: 0xF3EBC8), ground: Color(hex: 0x3A4668), ink: Color(hex: 0xE9ECF5))
-        default: Palette(sky: Color(hex: 0xF1ECE3), far: Color(hex: 0xDADDCB), mid: Color(hex: 0xBCC9AF), near: Color(hex: 0xA5B898), sun: Color(hex: 0xF6E3C4), ground: Color(hex: 0xDADDCB), ink: Color(hex: 0x3D3A33))
+    private var mood: SceneMood {
+        switch model.equippedItem(slot: "backdrop")?.id {
+        case "dusk": .dusk
+        case "meadow-day": .day
+        case "night-sky": .night
+        default: .at(model.now)
         }
     }
 
     var body: some View {
-        let pal = Self.palette(for: model.equippedItem(slot: "backdrop")?.id)
-        let pos = model.journeyPosition
         GeometryReader { g in
-            let s = g.size.width / 836
-            ZStack(alignment: .topLeading) {
-                Canvas { ctx, size in
-                    ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(pal.sky))
-                    ctx.fill(Path(ellipseIn: CGRect(x: 780 * s, y: 56 * s, width: 34 * s, height: 34 * s)), with: .color(pal.sun))
-                    func hill(_ pts: [(CGFloat, CGFloat)], base: CGFloat, color: Color) {
-                        var p = Path(); p.move(to: CGPoint(x: 0, y: pts[0].1 * s))
-                        for i in stride(from: 1, to: pts.count, by: 1) { p.addLine(to: CGPoint(x: pts[i].0 * s, y: pts[i].1 * s)) }
-                        p.addLine(to: CGPoint(x: size.width, y: size.height)); p.addLine(to: CGPoint(x: 0, y: size.height)); p.closeSubpath()
-                        ctx.fill(p, with: .color(color))
-                    }
-                    var far = Path(); far.move(to: CGPoint(x: 0, y: 120 * s))
-                    far.addCurve(to: CGPoint(x: 260 * s, y: 92 * s), control1: CGPoint(x: 90 * s, y: 80 * s), control2: CGPoint(x: 170 * s, y: 110 * s))
-                    far.addCurve(to: CGPoint(x: 540 * s, y: 96 * s), control1: CGPoint(x: 360 * s, y: 72 * s), control2: CGPoint(x: 430 * s, y: 112 * s))
-                    far.addCurve(to: CGPoint(x: size.width, y: 84 * s), control1: CGPoint(x: 650 * s, y: 80 * s), control2: CGPoint(x: 740 * s, y: 104 * s))
-                    far.addLine(to: CGPoint(x: size.width, y: size.height)); far.addLine(to: CGPoint(x: 0, y: size.height)); far.closeSubpath()
-                    ctx.fill(far, with: .color(pal.far))
-                    var mid = Path(); mid.move(to: CGPoint(x: 0, y: 160 * s))
-                    mid.addCurve(to: CGPoint(x: 300 * s, y: 150 * s), control1: CGPoint(x: 100 * s, y: 134 * s), control2: CGPoint(x: 190 * s, y: 168 * s))
-                    mid.addCurve(to: CGPoint(x: 640 * s, y: 148 * s), control1: CGPoint(x: 420 * s, y: 132 * s), control2: CGPoint(x: 520 * s, y: 166 * s))
-                    mid.addCurve(to: CGPoint(x: size.width, y: 144 * s), control1: CGPoint(x: 730 * s, y: 136 * s), control2: CGPoint(x: 790 * s, y: 150 * s))
-                    mid.addLine(to: CGPoint(x: size.width, y: size.height)); mid.addLine(to: CGPoint(x: 0, y: size.height)); mid.closeSubpath()
-                    ctx.fill(mid, with: .color(pal.mid))
-                    var near = Path(); near.move(to: CGPoint(x: 0, y: 192 * s))
-                    near.addCurve(to: CGPoint(x: 420 * s, y: 186 * s), control1: CGPoint(x: 140 * s, y: 176 * s), control2: CGPoint(x: 260 * s, y: 198 * s))
-                    near.addCurve(to: CGPoint(x: size.width, y: 184 * s), control1: CGPoint(x: 580 * s, y: 174 * s), control2: CGPoint(x: 700 * s, y: 196 * s))
-                    near.addLine(to: CGPoint(x: size.width, y: size.height)); near.addLine(to: CGPoint(x: 0, y: size.height)); near.closeSubpath()
-                    ctx.fill(near, with: .color(pal.near))
-
-                    // The path walked so far (solid) and still ahead (dotted).
-                    let trail = Color(hex: 0x6F5C88)
-                    var walked = Path(); walked.move(to: CGPoint(x: 20 * s, y: 158 * s))
-                    walked.addCurve(to: CGPoint(x: 300 * s, y: 148 * s), control1: CGPoint(x: 120 * s, y: 120 * s), control2: CGPoint(x: 220 * s, y: 160 * s))
-                    walked.addCurve(to: CGPoint(x: companionX(s) , y: 132 * s), control1: CGPoint(x: 350 * s, y: 141 * s), control2: CGPoint(x: 380 * s, y: 132 * s))
-                    ctx.stroke(walked, with: .color(trail), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
-                    var ahead = Path(); ahead.move(to: CGPoint(x: companionX(s), y: 132 * s))
-                    ahead.addCurve(to: CGPoint(x: 600 * s, y: 138 * s), control1: CGPoint(x: 470 * s, y: 132 * s), control2: CGPoint(x: 520 * s, y: 150 * s))
-                    ahead.addCurve(to: CGPoint(x: 816 * s, y: 134 * s), control1: CGPoint(x: 680 * s, y: 126 * s), control2: CGPoint(x: 760 * s, y: 124 * s))
-                    ctx.stroke(ahead, with: .color(trail.opacity(0.8)), style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [2, 9]))
-                    for x in [278.0, 556.0] {
-                        let y: CGFloat = x == 278 ? 150 : 141
-                        ctx.fill(Path(ellipseIn: CGRect(x: x * s - 5, y: y * s - 5, width: 10, height: 10)), with: .color(pal.sky))
-                        ctx.stroke(Path(ellipseIn: CGRect(x: x * s - 5, y: y * s - 5, width: 10, height: 10)), with: .color(trail), lineWidth: 2.5)
-                    }
-                }
-                .accessibilityHidden(true)
-
-                CompanionView(character: model.settings.companion == .none ? .pip : model.settings.companion, state: model.companionState,
-                              equipped: Shop.items.filter { model.equipped($0.id) }, name: model.settings.companionName, width: 40)
-                    .offset(x: companionX(s) - 20, y: 102)
-
-                ForEach(Array(JourneyLogic.regions.prefix(3).enumerated()), id: \.offset) { i, r in
-                    let x: CGFloat = [20, 298, 576][i] * s
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            if i > pos.regionIndex { Image(systemName: "lock").font(.system(size: 11)) }
-                            Text(r.name).fontWeight(.semibold)
-                        }
-                        if i == pos.regionIndex { Text("\(Int(pos.hoursIntoRegion.rounded())) of 40 hours").font(.system(size: 12)) }
-                        if i > pos.regionIndex { Text("Opens after \(Int((Double(i) * 40 - pos.totalHours).rounded())) more hours").font(.system(size: 12)) }
-                    }
-                    .foregroundStyle(pal.ink).offset(x: x, y: 16)
+            let x = (g.size.width - 90) * min(1, model.journeyPosition.hoursIntoRegion / JourneyLogic.hoursPerRegion)
+            SceneView(mood: mood, productiveMode: model.settings.productiveMode, focus: CGPoint(x: 0.5, y: 0.565),
+                      zones: [.init(x: 0.05...0.4, y: 0.80...0.84), .init(x: 0.55...0.95, y: 0.80...0.84)])
+            ZStack(alignment: .bottomLeading) {
+                Pier().frame(height: 38)
+                if !model.settings.reducePlayful {
+                    CompanionView(character: model.settings.companion == .none ? .pip : model.settings.companion, state: model.companionState,
+                                  equipped: Shop.items.filter { model.equipped($0.id) }, name: model.settings.companionName, width: 56)
+                        .offset(x: 16 + x, y: -29)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            .allowsHitTesting(false)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Journey map. \(JourneyLogic.regions[pos.regionIndex].name), \(Int(pos.hoursIntoRegion.rounded())) of 40 hours.")
+        .accessibilityLabel(JourneyLogic.regions[model.journeyPosition.regionIndex].name)
     }
+}
 
-    private func companionX(_ s: CGFloat) -> CGFloat {
-        let pos = model.journeyPosition
-        let t = CGFloat(min(1, pos.hoursIntoRegion / 40))
-        // Within the current region the companion walks across its third of the map.
-        let regionLeft: CGFloat = [20, 298, 576][min(2, pos.regionIndex)]
-        return (regionLeft + 260 * t + 12) * s
+/// Plank walkway along the bottom of the scene.
+private struct Pier: View {
+    var body: some View {
+        Canvas { g, size in
+            let ink = Color(hex: 0x0E0E0E), top = 17.7, edge = 31.0
+            g.fill(Path(CGRect(x: 0, y: 0, width: size.width, height: top)), with: .color(Color(hex: 0xC8B08A)))
+            g.fill(Path(CGRect(x: 0, y: top, width: size.width, height: edge - top)), with: .color(Color(hex: 0xB39A74)))
+            var planks = Path(), lines = Path()
+            for x in stride(from: 38.0, to: size.width, by: 38) { planks.move(to: CGPoint(x: x, y: 0)); planks.addLine(to: CGPoint(x: x, y: edge)) }
+            for y in [0.8, top, edge] { lines.move(to: CGPoint(x: 0, y: y)); lines.addLine(to: CGPoint(x: size.width, y: y)) }
+            g.stroke(planks, with: .color(ink.opacity(0.45)), lineWidth: 1.1)
+            g.stroke(lines, with: .color(ink), lineWidth: 1.6)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Hours to the next region. Text and progress stay off the picture.
+private struct RegionProgress: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let pos = model.journeyPosition, per = JourneyLogic.hoursPerRegion, regions = JourneyLogic.regions
+        let here = regions[pos.regionIndex].name, left = max(0, per - pos.hoursIntoRegion)
+        HStack(alignment: .center, spacing: 32) {
+            HStack(spacing: 12) {
+                if pos.regionIndex + 1 < regions.count {
+                    Text("\(Int(left.rounded(.up)))").font(.system(size: 48, weight: .black)).fontWidth(.condensed).monospacedDigit()
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("focus hours to \(regions[pos.regionIndex + 1].name)").font(.system(size: 15, weight: .semibold))
+                        Text("\(Int(pos.hoursIntoRegion)) of \(Int(per)) walked in \(here)").foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("\(here), the last region").font(.system(size: 15, weight: .semibold))
+                }
+            }
+            Spacer(minLength: 0)
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(FB.track)
+                    Capsule().fill(Color.primary).frame(width: max(10, g.size.width * min(1, pos.hoursIntoRegion / per)))
+                }
+            }
+            .frame(width: 300, height: 10)
+            .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

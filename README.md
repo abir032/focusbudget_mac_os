@@ -18,10 +18,11 @@ open "build/Focus Budget.app"
 | `CONFIG=debug scripts/build-app.sh` | Debug build |
 | `scripts/build-app.sh store` | Mac App Store flavour: sandbox entitlements, `-DSTORE` |
 | `SIGN_ID="Developer ID Application: …" scripts/build-app.sh` | Real signing (default is ad-hoc) |
-| `swift test` | 44 unit tests for the engines and the store |
+| `swift test` | 53 unit tests for the engines and the store |
 | `.build/debug/FocusBudget --selftest` | 15 model-level checks with a fake clock (spans, blocks, away labels, rewards, trial) |
 | `open -n "build/Focus Budget.app" --args --demo --open` | Demo mode: the recorded day from the design canvas (separate database, clock fixed at 15:42) |
 | `… --args --demo --snapshot=/tmp/shots` | Renders every screen to PNG and quits |
+| `… --args --scene-frames=/tmp/frames` | Draws the living scene in each light, prints its drawing cost and quits |
 
 You can also open `Package.swift` in Xcode. A bundle with an `Info.plist`, icon and entitlements comes from `scripts/build-app.sh`.
 
@@ -60,7 +61,7 @@ Everything below follows the spec section noted.
 
 ## Verification
 
-- `swift test`: 44 tests, including the spec's acceptance examples (focus windows 10:05 to 10:55, 48-coin cap, rest tokens, trial clock rollback, no titles in the database).
+- `swift test`: 53 tests, including the spec's acceptance examples (focus windows 10:05 to 10:55, 48-coin cap, rest tokens, trial clock rollback, no titles in the database).
 - `--selftest`: 15 checks on the model glue.
 - Every screen was rendered with `--snapshot` and compared with the design canvas. The demo day reproduces the canvas numbers (86, 4h 57m, 49m, 1h 05m, 2h 29m of 3h 03m protected).
 

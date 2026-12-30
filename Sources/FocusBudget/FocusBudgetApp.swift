@@ -10,6 +10,9 @@ struct FocusBudgetApp: App {
 
     init() {
         if CommandLine.arguments.contains("--selftest") { exit(MainActor.assumeIsolated { SelfTest.run() }) }
+        if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--scene-frames=") }) {
+            exit(MainActor.assumeIsolated { SceneFrames.run(dir: String(arg.dropFirst(15))) })
+        }
         let m = Self.makeModel()
         _model = State(initialValue: m)
         AppDelegate.model = m

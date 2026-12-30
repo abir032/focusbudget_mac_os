@@ -21,7 +21,8 @@ let package = Package(
         ),
         .executableTarget(
             name: "FocusBudget",
-            dependencies: ["FBCore", "FBStore"]
+            dependencies: ["FBCore", "FBStore"],
+            resources: [.copy("Resources/Scenes")]
         ),
         .testTarget(
             name: "FBCoreTests",
