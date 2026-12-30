@@ -183,7 +183,7 @@ struct CrewArt {
                 if pose.card { part("card") { a in a.move(100, 158) { a.sheet(74, 48); a.stroke("M-22 -10h34M-22 0h44M-22 10h24", Self.ink, 3) } } }
                 if pose.stampCard { part("stampCard") { a in a.move(96, 168) { a.sheet(56, 34); a.circle(10, 0, 9, nil); a.stroke("M6 0l3 3 6-6"); a.stroke("M-20 -5h15M-20 5h11") } } }
                 if !pose.leftBehind { arm(left: true) }
-                let cup = pose.rightProp == .cup
+                let cup = pose.rightProp.isCup
                 if !pose.rightBehind && !cup { arm(left: false) }
                 move(turn: pose[.head], about: CGPoint(x: 100, y: 92)) { head() }
                 if cup { arm(left: false) }
@@ -250,7 +250,7 @@ struct CrewArt {
                 let prop = left ? pose.leftProp : pose.rightProp
                 let kind = left ? pose.leftHand : pose.rightHand
                 move(0, lower, turn: j.2) {
-                    part(id + "Hand", "\(kind) \(prop) \(prop == .capsule ? level : 0)") { $0.hand(kind, side: -side); if prop != .cup { $0.held(prop) } }
+                    part(id + "Hand", "\(kind) \(prop) \(prop == .capsule ? level : 0)") { $0.hand(kind, side: -side); if !prop.isCup { $0.held(prop) } }
                     if left, worn.contains("paper-lantern"), prop == .none { lantern() }
                 }
                 part(id + "Lower", "\(lower)") { a in
@@ -259,7 +259,7 @@ struct CrewArt {
                     let cuff = "M-7.5 \(f(lower - 6))h15v7h-15Z"
                     a.d(cuff, fill: top, line: true); a.shade(cuff, 0.16)
                 }
-                if prop == .cup { move(0, lower, turn: j.2) { part(id + "Cup") { $0.cup() } } }
+                if prop.isCup { move(0, lower, turn: j.2) { part(id + "Cup", "\(prop)") { $0.cup(tea: prop == .mug) } } }
                 if !left, look.cane, prop == .none, pose.rightHand == .rest { move(0, lower + 14, turn: -(j.0 + j.1)) { part("cane") { a in a.stroke("M-6 0H10", Self.ink, 6); a.stroke("M2 0V\(f(326 - 113 - 40 - 35 - 14))", Self.ink, 4.5) } } }
             }
         }
@@ -284,7 +284,7 @@ struct CrewArt {
 
     private func held(_ prop: CrewProp) {
         switch prop {
-        case .none, .cup: break
+        case .none, .cup, .mug: break
         case .watch:
             box(-9, -12, 18, 12, 4, Self.white)
             stroke("M0 -9v3h3", Self.ink, 1.6)
@@ -300,11 +300,17 @@ struct CrewArt {
         }
     }
 
-    private func cup() {
+    private func cup(tea: Bool) {
         move(-8, -6) {
-            d("M-9 -16H9L7 10H-7Z", fill: Self.white, line: true)
-            d("M-8.3 -6H8.3L7 10H-7Z", fill: c(0x8FB0BA))
-            stroke("M-9 -16H9L7 10H-7Z")
+            if tea {
+                stroke("M-9 -9H-13C-19 -9 -19 4 -13 4H-9", Self.ink, 2.6)
+                d("M-10 -14H10V5C10 8 8 10 5 10H-5C-8 10 -10 8 -10 5Z", fill: Self.white, line: true)
+                stroke("M-10 -6H10", Self.ink, 1.6)
+            } else {
+                d("M-9 -16H9L7 10H-7Z", fill: Self.white, line: true)
+                d("M-8.3 -6H8.3L7 10H-7Z", fill: c(0x8FB0BA))
+                stroke("M-9 -16H9L7 10H-7Z")
+            }
             d("M12 6C11 10 6 11 2 10C-2 10 -3 7 0 6.5C-4 6 -4 2.5 0 2.5C-3 1 -2 -2 1 -1.5C5 -1 10 -1 12 2Z", fill: c(look.skin), line: true)
         }
     }

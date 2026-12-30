@@ -16,4 +16,6 @@ Steps 3 to 5 need step 2 first and can then run at the same time. Report any ste
 
 `--demo --snapshot=<dir> --only=commands` types to the character on the real desktop, takes commands back and tucks it away (about 30 seconds). It takes the keyboard for a moment, so run it alone: beside other demos "takes the keyboard" can be false.
 
+`--demo --snapshot=<dir> --only=moves` lets the character walk, jump, sit and type on the real desktop (about 70 seconds). Every step must end on "a window" or "the bottom", never on "NOTHING". Leave the windows alone meanwhile.
+
 `--demo --snapshot=<dir> --only=permission` checks that the window comes back after a permission dialog (about 6 seconds). Run it alone: it puts the app behind it in front for a moment, which needs an open window. It asks for no real permission.

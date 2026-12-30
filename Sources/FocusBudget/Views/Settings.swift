@@ -434,7 +434,7 @@ private struct CrewTab: View {
             SwitchRow(title: "Keep \(s.crewLook.name) on screen", detail: "Click \(s.crewLook.name) or press ⌃⌥\(s.commandLetter) and say what to do",
                       on: Binding(get: { s.crewRange.staysOnScreen }, set: { on in model.update { $0.crewRange = on ? .perch : .errands } }))
             if s.crewRange.staysOnScreen {
-                SegmentRow(title: "When nothing is happening", detail: model.isPro ? nil : "Stroll is part of Pro", options: [(CrewRange.perch, "Stay put"), (.roam, "Stroll")], value: proOnly(\.crewRange) { $0 == .roam })
+                SegmentRow(title: "Moves around", detail: "Keeps still while you type and in meetings", options: CrewPace.allCases.map { ($0, $0.label) }, value: model.binding(\.crewPace))
                 SwitchRow(title: "Over full-screen apps", on: model.binding(\.crewOverFullScreen))
             } else {
                 SegmentRow(title: "Comes out", options: [(CrewRange.errands, "Only for reminders"), (.off, "Never")], value: model.binding(\.crewRange))

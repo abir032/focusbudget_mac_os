@@ -262,7 +262,9 @@ public struct CrewDirector: Sendable {
 
 /// What it says when it is touched (spec 5.12). Never about how the time was spent.
 public enum CrewVoice {
-    public enum Moment: String, Sendable { case hello, yes, again, cross, ignore, pet, forgiven, carry, dizzy, shake, chart, bin, window, home, floor, water, wait, sorry, hard, exported, tucked }
+    public enum Moment: String, Sendable { case hello, yes, again, cross, ignore, pet, forgiven, carry, dizzy, shake, chart, bin, window, home, floor, water, wait, sorry, hard, exported, tucked
+        /// By itself, or because it was asked to move. About itself or the place, never about the work.
+        case thinking, tea, stretched, looking, jumped, sat, laptop, here, noWindow }
     public static func line(_ m: Moment, _ who: CrewMember) -> String {
         func p(_ mina: String, _ arif: String, _ noor: String, _ jo: String) -> String { switch who { case .mina: mina; case .arif: arif; case .noor: noor; case .jo: jo } }
         return switch m {
@@ -284,6 +286,15 @@ public enum CrewVoice {
         case .floor: p("Here is fine.", "The floor. Classic.", "Here works too.", "Here’s fine.")
         case .water: p("That was cold.", "I’m told it’s refreshing.", "Cold, cold, cold.", "Right. Very funny.")
         case .hard: "Softer next time."
+        case .thinking: p("One idea at a time.", "Hmm. No.", "Ooh, wait. No, gone.", "Let me think.")
+        case .tea: p("Tea. That’s better.", "Tea. Very important.", "Tea time!", "Needed that.")
+        case .stretched: p("That’s better.", "My back says thanks.", "Your turn?", "Right. Loosened up.")
+        case .looking: p("Nice light today.", "Still here.", "Hi!", "All good here.")
+        case .jumped: p("Better view.", "Made it. Barely.", "Hup! Made it!", "This is a good spot.")
+        case .sat: p("I’ll sit here a while.", "A window seat.", "Comfy up here!", "I’ll sit here.")
+        case .laptop: p("I’ll work too.", "Typing. Very busy.", "Let’s both type!", "Laptop’s out.")
+        case .here: p("Here.", "You called.", "Here I am!", "Here. What’s up?")
+        case .noWindow: p("There’s no window to sit on.", "No window to sit on.", "I need a window to sit on!", "No free window. I’ll stand.")
         case .exported: p("Done. It’s all in the folder.", "Exported. All of it.", "Done! It’s all there.", "Sorted. It’s in the folder.")
         case .wait: p("Any minute now.", "Take your time, disk.", "Come on, nearly there.", "It’s thinking about it.")
         case .sorry: p("It didn’t save. Nothing is lost.", "Didn’t save. Nothing lost.", "It didn’t work, but nothing is lost.", "Didn’t save. You’ve lost nothing.")

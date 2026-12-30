@@ -57,6 +57,11 @@ Newest first. Version numbers follow the design package.
 - Fixed: after you answered a macOS permission dialog, the window went behind other apps and looked as if it had crashed. It now comes back to the front.
 - Fixed: Connect did nothing for Calendar or Reminders once macOS had been told no. It now opens the right page in System Settings, and so does Focus status. Changes made there show as soon as you return.
 - Journey is always in the sidebar. While it is off, the page says what it is and turns it on. Before, the only way in was a switch in Settings, Crew.
+- The character moves around by itself while it is kept on screen. It walks, crouches and jumps between the bottom of the screen and the tops of windows, sits on their edges, takes out its laptop, thinks, drinks tea, stretches, and now and then says a short line. Settings, Crew, "Moves around": Never, Sometimes or Often. It is free, and replaces the Stroll of Pro.
+- It keeps still while you type, scroll or drag, in meetings and calls, in Do Not Disturb, in Low Power Mode, on a low battery and with Reduce Motion. In a Focus, Reading or Study block it sits down with its laptop once and says nothing.
+- New things to type to it: "sit", "work next to me", "come here", "go somewhere else" and "stay there".
+- On the laptop it types in bursts instead of sitting frozen. After hours it sleeps only when nobody has used the Mac for five minutes.
+- Fixed: a character stopped in the middle of a walk on a window could jump back to where the walk began.
 - You can play with the character inside the app too: click it, stroke its hair, pick it up, shake it and drop it. Beside the pier it falls into the water and climbs out again.
 - Carried, it swings from its hand. Let go, it flies on a little, falls with its arms up and bends its knees once.
 - On the desktop it sits on window edges, remembers the last spot you gave it, and hops off the app's own charts.

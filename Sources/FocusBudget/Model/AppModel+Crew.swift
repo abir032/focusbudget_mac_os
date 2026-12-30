@@ -14,6 +14,8 @@ protocol CrewPresenter: AnyObject {
     func openBreak()
     func openStartBlock()
     func openCommands()
+    /// Asked to go somewhere.
+    func go(_ w: CrewWish)
     /// Just switched on.
     func greet()
     func closeBreak()
@@ -77,6 +79,15 @@ extension AppModel {
                          mayAppear: PresencePolicy.mayBeSeen(presenceFacts) && !DeskSurfaces.fullScreenAppInFront && !calendarMeeting && !Power.saving
                             && (activeBlock == nil || director.queue.first?.kind == .blockDone),
                          secondsSinceInput: typed)
+    }
+
+    /// A block for concentrated work at the Mac.
+    var focusing: Bool { activeBlock.map { b in ["focus", "reading", "study"].contains(b.templateID) } ?? false }
+
+    /// What decides whether it may move by itself. Reads only how long ago a key, the wheel or a drag was used.
+    func roamFacts(seated: Bool, laptop: Bool, still: Bool) -> RoamFacts {
+        let used = [CGEventType.keyDown, .scrollWheel, .leftMouseDragged].map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }.min() ?? 0
+        return RoamFacts(now: Date(), pace: settings.crewPace, secondsSinceInput: used, quiet: inMeeting || inDoNotDisturb, saving: still, focusing: focusing, seated: seated, laptop: laptop)
     }
 
     /// Everything that decides whether it may be on screen.

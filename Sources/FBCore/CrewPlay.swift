@@ -25,6 +25,7 @@ public enum CrewPlay {
     public static let gravity = 12.0
     public static let hardFall = 1.6
     public static let hopSeconds = 0.78
+    public static let crouchSeconds = 0.26
     public static let carryLineAfter = 1.6
     /// How near to the old spot counts as the same spot, as a share of the edge.
     public static let homeWidth = 0.05

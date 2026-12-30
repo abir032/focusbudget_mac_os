@@ -21,7 +21,7 @@ enum CrewAct: Equatable {
     }
     var watchesCursor: Bool {
         switch self {
-        case .gesture(let g): ![.sleep, .stretch, .work, .tapWrist].contains(g)
+        case .gesture(let g): ![.sleep, .stretch, .work, .tapWrist, .think, .look].contains(g)
         case .feeling(let f): ![.annoyed, .notAmused, .content, .focused, .impatient].contains(f)
         }
     }
@@ -60,7 +60,7 @@ struct CrewView: NSViewRepresentable {
 @MainActor
 class CrewNSView: NSView {
     var look = CrewMember.mina.look { didSet { if look != oldValue { layers.forget(); wake() } } }
-    var act = CrewAct.gesture(.stand) { didSet { if act != oldValue { started = CACurrentMediaTime(); wake() } } }
+    var act = CrewAct.gesture(.stand) { didSet { if act != oldValue { started = CACurrentMediaTime(); swingUntil = started + 8; wake() } } }
     var level = 0.5 { didSet { if abs(level - oldValue) > 0.004 { wake() } } }
     var worn: Set<String> = [] { didSet { if worn != oldValue { layers.forget(); wake() } } }
     var strap = NSColor.red { didSet { if strap != oldValue { layers.forget(); show() } } }
@@ -75,7 +75,15 @@ class CrewNSView: NSView {
     /// Falling or hopping.
     var airborne = false { didSet { if airborne != oldValue { wake() } } }
     /// On an edge with its legs over it.
-    var seated = false { didSet { if seated != oldValue { wake() } } }
+    var seated = false { didSet { if seated != oldValue { swingUntil = CACurrentMediaTime() + 8; wake() } } }
+    /// Its legs swing for a while after it sits down or did something, not all day.
+    private var swingUntil = 0.0
+    /// The laptop is out. It shows on an edge, and wherever the gesture goes with it.
+    var laptop = false { didSet { if laptop != oldValue { wake() } } }
+    private var lapGesture: CrewGesture? { if case .gesture(let g) = act { g } else { nil } }
+    private var onLap: Bool { laptop && (seated || lapGesture?.keepsLaptop == true) }
+    /// Knees bent before a jump, looking where it goes: right and down are positive.
+    var crouch: CGPoint? { didSet { if crouch != oldValue { wake() } } }
     /// Leaning in from the left (-1) or right (1) side of the screen.
     var tuck = 0 { didSet { if tuck != oldValue { wake() } } }
     /// Where the figure stands in this view, when that is not all of it.
@@ -129,7 +137,17 @@ class CrewNSView: NSView {
         } else if airborne {
             for (j, v) in [(Joint.ls, 128.0), (.le, 24), (.rs, -128), (.re, -24), (.lh, 16), (.rh, -16), (.lk, -24), (.rk, 24)] { p[j] = v }
             p.leftHand = .open; p.rightHand = .open
-        } else if seated { p.sit() } else if tuck != 0 { p[.lean] -= Double(tuck) * 15; p[.head] += Double(tuck) * 7 }
+        } else if let c = crouch {
+            for (j, v) in [(Joint.thigh, 0.82), (.drop, 11.5), (.ls, 30), (.le, 8), (.rs, -30), (.re, -8), (.lh, 8), (.rh, -8), (.lk, -10), (.rk, 10), (.browLift, -1), (.eyeX, c.x * 2.2), (.eyeY, c.y * 2.1), (.faceX, c.x * 1.8)] { p[j] = v }
+            p.mouth = .flat
+        } else if onLap { p.takeLaptop(during: lapGesture, at: max(0, t - started) * speed, onEdge: seated)
+        } else if seated {
+            p.sit()
+            if !reduceMotion, t > 0, t < swingUntil {
+                let a = 7 * min(1, swingUntil - t)
+                p[.lk] += sin(t * 2.1) * a; p[.rk] += sin(t * 2.1 + 1.9) * a
+            }
+        } else if tuck != 0 { p[.lean] -= Double(tuck) * 15; p[.head] += Double(tuck) * 7 }
     }
     /// The scene around it, if there is one.
     weak var stage: StageLink?
@@ -294,7 +312,7 @@ class CrewNSView: NSView {
         // Pupils first, then the face, then the head.
         cursor = NSEvent.mouseLocation
         let fish = stage?.fish, wind = stage?.gust ?? 0
-        if act.watchesCursor || (fish != nil && act == .gesture(.walk)), let g = gaze(at: fish ?? cursor) {
+        if crouch == nil, act.watchesCursor || (fish != nil && act == .gesture(.walk)), let g = gaze(at: fish ?? cursor) {
             target[.eyeX] = g.x * 2.7; target[.eyeY] = g.y * 2.1
             if !target.walking { target[.faceX] = g.x * 2.3; target[.head] += g.x * 4.5 }
         }
@@ -303,7 +321,9 @@ class CrewNSView: NSView {
         target[.lean] += wind * 2.4; target[.head] += wind * 3.5
 
         // Two half steps keep the stiff springs steady at 30 frames a second.
-        var moving = act.keepsMoving || swinging || stage?.busy == true
+        var moving = act.keepsMoving || swinging || stage?.busy == true || seated && !laptop && t < swingUntil
+        // Between two bursts of typing it rests; the next blink wakes it.
+        if act == .gesture(.work) || onLap && lapGesture == .stand { moving = moving || CrewGesture.types(at: (t - started) * speed) }
         for _ in 0..<2 {
             for j in Joint.allCases {
                 let i = j.rawValue

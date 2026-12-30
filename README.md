@@ -54,7 +54,7 @@ Everything below follows the spec section noted.
 | Blocks K1 to K6 | Presets and custom blocks, idle time inside a block is logged as offline, end-of-block notification with Extend, scheduled blocks (Pro), away labelling |
 | Stats S1 to S6, S10, S11 | Today, Week, Month (Pro), day detail, top apps, insights, focus quality, block stats, CSV and JSON export |
 | Settings and data D1 to D4, D6, D7, D9, D10 | Launch at login, never-store switches, retention, delete all/range/app, permission page, display mode |
-| The Crew 5.10, 5.12 | Four characters or your own, 12 gestures, 13 feelings, errands on the desktop, perch and roam (Pro), activity corner, guided break |
+| The Crew 5.10, 5.12 | Four characters or your own, 12 gestures, 13 feelings, errands on the desktop, staying on screen and moving around by itself, activity corner, guided break |
 | Coins and Journey 5.8 | Coins ledger with caps, journey, chests with odds, quests, streak with rest tokens, badges, wardrobe, "Why did I get these coins?" |
 | Today plan 5.9 | Calendar and Reminders via EventKit, focus windows (Appendix E), meeting awareness, event-to-block rules, meeting heads-up, focus list, current task, time per task, mark-done, meeting-aware budget |
 | Business model 10.2 | 14-day trial in the Keychain with rollback freeze, StoreKit 2 purchase and restore, locked-feature states, sidebar footer, Licence tab |

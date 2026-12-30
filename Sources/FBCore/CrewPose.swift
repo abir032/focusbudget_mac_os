@@ -96,7 +96,10 @@ public enum Joint: Int, CaseIterable, Sendable {
 public enum CrewEyes: String, Sendable { case open, happy, shut, squeeze, dizzy }
 public enum CrewMouth: String, Sendable { case calm, smile, flat, smirk, pout, wavy, o, grin, grit }
 public enum CrewHand: String, Sendable { case rest, fist, open }
-public enum CrewProp: Sendable { case none, watch, capsule, emptyCapsule, bag, stamp, cup }
+public enum CrewProp: Sendable { case none, watch, capsule, emptyCapsule, bag, stamp, cup, mug
+    /// Held in front of the face when it drinks.
+    public var isCup: Bool { self == .cup || self == .mug }
+}
 
 public struct CrewPose: Equatable, Sendable {
     public var joints: [Double]
@@ -128,6 +131,17 @@ public struct CrewPose: Equatable, Sendable {
     /// The capsule hangs on the chest unless a hand holds it.
     public var capsuleOnChest: Bool { strap && ![.capsule, .emptyCapsule].contains(rightProp) && leftProp != .watch && !card && !stampCard }
 
+    /// Sits with the laptop on its knees. What the hands do depends on the gesture; nil is a feeling, which has its own.
+    public mutating func takeLaptop(during g: CrewGesture?, at t: Double, onEdge: Bool) {
+        let typing = CrewGesture.work.pose(at: t)
+        let hands: [Joint] = switch g {
+        case .think, .tea: [.ls, .le, .lsU, .lsF]
+        case .look, .stand: [.ls, .le, .lsU, .lsF, .rs, .re, .rsU, .rsF]
+        default: []
+        }
+        for j in hands { self[j] = typing[j] }
+        sit(); laptop = true; box = !onEdge
+    }
     public mutating func sit() { for (j, v) in [(Joint.thigh, 0.38), (.drop, 40), (.lh, 6), (.lk, -6), (.rh, -6), (.rk, 6), (.lf, 0), (.rf, 0)] { self[j] = v } }
 }
 
@@ -137,6 +151,8 @@ public struct CrewPose: Equatable, Sendable {
 public enum CrewGesture: String, CaseIterable, Sendable {
     case stand, work, tapCapsule, holdUp, turnOver, tapWrist, card, bag, back, stretch, stamp, sleep, hang
     case wave, drink, walk, sit, reachSide
+    /// What it does by itself between times.
+    case think, look, tea
 
     /// Seconds for one play, or the length of the loop.
     public var duration: Double {
@@ -146,14 +162,16 @@ public enum CrewGesture: String, CaseIterable, Sendable {
         case .turnOver: 1.6
         case .bag, .back, .sleep: 1.5
         case .stretch: 7
-        case .drink: 6
+        case .drink, .tea: 6
         case .walk: 1.15
         case .wave: 4.5
         case .reachSide: 6
+        case .think: 3.8
+        case .look: 3.6
         default: 1
         }
     }
-    public var loops: Bool { [.stretch, .drink, .walk, .wave, .reachSide].contains(self) }
+    public var loops: Bool { [.stretch, .drink, .tea, .walk, .wave, .reachSide].contains(self) }
 
     /// The pose at a time in seconds. `still` gives the one frame that reads best, for Reduce Motion.
     public func pose(at time: Double, still: Bool = false) -> CrewPose {
@@ -216,24 +234,42 @@ public enum CrewGesture: String, CaseIterable, Sendable {
             return base.with([(.ls, 7 + 9 * up), (.le, -6 - 46 * up), (.rs, -7 - 143 * up), (.re, 6 + 40 * up), (.lean, -6 * up), (.faceX, -1.5 * up)]) {
                 $0.rightBehind = true; $0.leftHand = .fist; if up > 0.5 { $0.rightHand = .open }
             }
-        case .drink:
+        case .drink, .tea:
             let up = k([(0, 0), (0.12, 0), (0.32, 1), (0.64, 1), (0.84, 0), (1, 0)], 0.1)
             let tip = k([(0, 0), (0.32, 0), (0.46, 1), (0.58, 1), (0.64, 0), (1, 0)], 0)
             let s = -20 - 17 * up, e = 104 + 68 * up
-            return base.with([(.rs, s), (.re, e), (.rsU, 1 - 0.35 * up), (.rsF, 1 + 0.12 * up), (.rw, -s - e - 38 * tip), (.head, -5 * tip)]) { $0.rightHand = .fist; $0.rightProp = .cup }
+            return base.with([(.rs, s), (.re, e), (.rsU, 1 - 0.35 * up), (.rsF, 1 + 0.12 * up), (.rw, -s - e - 38 * tip), (.head, -5 * tip)]) { 
+                $0.rightHand = .fist; $0.rightProp = self == .tea ? .mug : .cup
+                if self == .tea, tip > 0.5 { $0.eyes = .shut }
+            }
         case .wave:
             return base.with([(.rs, -128), (.re, k([(0, -34), (0.3, -34), (0.38, -58), (0.46, -20), (0.54, -58), (0.62, -20), (0.7, -34), (1, -34)], 0)),
                               (.head, k([(0, 0), (0.25, 0), (0.4, 4), (0.65, 4), (0.8, 0), (1, 0)], 0.5))]) { $0.rightHand = .open; $0.rightBehind = true; $0.mouth = .smile }
         case .sit:
             var p = base.with([(.ls, 12), (.le, -22), (.lsU, 0.95), (.lsF, 0.9), (.rs, -12), (.re, 22), (.rsU, 0.95), (.rsF, 0.9)]); p.sit(); return p
+        case .think:
+            let on = k([(0, 0), (0.14, 1), (0.84, 1), (1, 0)], 0.5)
+            return base.with([(.rs, -7 - 19 * on), (.re, 6 - 170 * on), (.head, 9 * on), (.browLift, 3 * on), (.browTurn, -4 * on), (.eyeX, -1.9 * on), (.eyeY, -2.1 * on)]) {
+                if on > 0.5 { $0.rightHand = .fist }; if !still, phase > 0.76 { $0.mouth = .smile }
+            }
+        case .look:
+            let on = k([(0, 0), (0.18, 1), (0.8, 1), (1, 0)], 0.5)
+            return base.with([(.head, 7 * on), (.browLift, 2.6 * on), (.browTurn, -2 * on)]) { if on > 0.5 { $0.mouth = .smile } }
         case .work:
-            var p = base.with([(.ls, 20), (.le, -58), (.lsU, 0.95), (.lsF, 0.8), (.rs, -20), (.re, 58), (.rsU, 0.95), (.rsF, 0.8), (.eyeY, 1.8)]) { $0.box = true; $0.laptop = true }
+            // Typing comes in bursts.
+            let a = !still && Self.types(at: time) ? 1.0 : 0
+            var p = base.with([(.ls, 20 + sin(time * 14) * 4 * a), (.le, -58), (.lsU, 0.95), (.lsF, 0.8), (.rs, -20 + sin(time * 16 + 1) * 4 * a), (.re, 58), (.rsU, 0.95), (.rsF, 0.8), (.eyeY, 1.8)]) { $0.box = true; $0.laptop = true }
             p.sit(); return p
         case .sleep:
             var p = base.with([(.ls, 12), (.le, -22), (.lsU, 0.95), (.lsF, 0.9), (.rs, -12), (.re, 22), (.rsU, 0.95), (.rsF, 0.9), (.head, 10)]) { $0.box = true; $0.eyes = .shut; $0.mouth = .flat }
             p.sit(); return p
         }
     }
+
+    /// About three seconds of typing, then four of reading.
+    public static func types(at t: Double) -> Bool { sin(t * 0.9) > 0.2 }
+    /// These go on with the laptop on its knees.
+    public var keepsLaptop: Bool { [.work, .think, .look, .tea, .stretch].contains(self) }
 
     /// Straight lines between keyframes, eased in and out.
     static func key(_ frames: [(Double, Double)], _ p: Double) -> Double {

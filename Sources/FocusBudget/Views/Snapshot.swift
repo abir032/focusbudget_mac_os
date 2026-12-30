@@ -168,6 +168,65 @@ enum Snapshotter {
         board.orderOut(nil)
     }
 
+    /// `--only=moves`: walks, jumps and sits on the real desktop, over a window of this app. About 70 seconds. A click or a moved window meanwhile shows in the report.
+    private static func moves(_ model: AppModel, _ dir: String) async {
+        CrewController.testing = true
+        let area = NSScreen.main!.visibleFrame, board = NSWindow(contentRect: CGRect(x: area.midX - 300, y: area.minY + 150, width: 600, height: 330), styleMask: [.titled], backing: .buffered, defer: false)
+        board.isReleasedWhenClosed = false; board.orderFrontRegardless()
+        model.update { $0.crewOn = true; $0.crewRange = .perch; $0.crewSize = 128; $0.crewPace = .often; $0.onboardingDone = true }
+        model.crew?.refresh(); try? await Task.sleep(for: .seconds(1))
+        guard let crew = model.crew as? CrewController, let d = NSApp.windows.compactMap({ $0.contentView as? TouchCrewView }).first, let p = d.window else { print("moves: no character"); return }
+        var n = 0
+        func feet() -> CGPoint { let r = d.convert(d.figureRect, to: nil), o = p.convertPoint(toScreen: r.origin); return CGPoint(x: o.x + r.width / 2, y: o.y + r.height * (1 - CrewArt.floor / CrewArt.frame.height) + (d.seated ? r.height * 38 / CrewArt.frame.height : 0)) }
+        func edge() -> String {
+            let f = feet()
+            if abs(f.y - area.minY) < 3 { return "the bottom" }
+            return DeskSurfaces.windows().contains { abs($0.frame.maxY - f.y) < 3 && f.x >= $0.frame.minX && f.x <= $0.frame.maxX } ? "a window" : "NOTHING"
+        }
+        func photo(_ s: String) {
+            guard let rep = d.bitmapImageRepForCachingDisplay(in: d.bounds), let g = NSGraphicsContext(bitmapImageRep: rep)?.cgContext else { return }
+            n += 1
+            g.setFillColor(gray: 0.8, alpha: 1); g.fill(d.bounds)
+            g.translateBy(x: 0, y: d.bounds.height); g.scaleBy(x: 1, y: -1)
+            (d.layer?.presentation() ?? d.layer)?.render(in: g)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: String(format: "%@/moves-%02d-%@.png", dir, n, s)))
+        }
+        func report(_ s: String) { let f = feet(); print("moves \(s): at \(Int(f.x)), \(Int(f.y)) on \(edge()), \(d.act), sits \(d.seated), laptop \(d.laptop); own window \(NSStringFromRect(board.frame)) \(DeskSurfaces.windows().firstIndex { $0.id == CGWindowID(board.windowNumber) }.map { "number \($0 + 1) from the front" } ?? "missing"), last click \(Int(CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseDown))) s ago"); photo(s) }
+        /// Until it has arrived and said its line.
+        func ask(_ w: CrewWish, _ name: String) async {
+            crew.go(w)
+            var crouched = false, flew = false, walked = false
+            for i in 0..<400 {
+                try? await Task.sleep(for: .milliseconds(50))
+                if d.crouch != nil, !crouched { crouched = true; photo(name + "-crouch") }
+                if d.airborne, !flew { flew = true; photo(name + "-air") }
+                if d.gliding { walked = true }
+                if i > 20, d.crouch == nil, !d.airborne, !d.gliding, d.act != .gesture(.walk), NSApp.windows.contains(where: { $0 is NSPanel && $0.isVisible && $0.alphaValue > 0.9 && $0 !== p }) { break }
+            }
+            print("  walked \(walked), crouched \(crouched), jumped \(flew)")
+            report(name); try? await Task.sleep(for: .seconds(2.7))
+        }
+        report("start")
+        await ask(.work, "work"); report("typing")
+        for i in CrewIdle.allCases { crew.play(i); try? await Task.sleep(for: .seconds(i == .tea ? 2.9 : 1.9)); report("lap-\(i.rawValue)"); try? await Task.sleep(for: .seconds(max(0.3, i.seconds - 1.4))) }
+        let c = cpu(); try? await Task.sleep(for: .seconds(5)); print(String(format: "moves typing: %.1f%% of one core", (cpu() - c) / 5 * 100))
+        await ask(.sit, "sit")
+        let e = cpu(); try? await Task.sleep(for: .seconds(6)); print(String(format: "moves legs swinging: %.1f%% of one core", (cpu() - e) / 6 * 100))
+        for i in 1...2 { await ask(.elsewhere, "elsewhere-\(i)") }
+        await ask(.come, "come"); print("  cursor at \(Int(NSEvent.mouseLocation.x)), \(Int(NSEvent.mouseLocation.y))")
+        // Interrupted on its way: it must not slide back or hang in the air.
+        for _ in 0..<4 {
+            crew.go(.elsewhere)
+            for _ in 0..<60 where !d.gliding { try? await Task.sleep(for: .milliseconds(20)) }
+            guard d.gliding else { try? await Task.sleep(for: .seconds(4)); continue }
+            try? await Task.sleep(for: .seconds(0.4))
+            let was = feet(), on = edge(); crew.openCommands(); try? await Task.sleep(for: .seconds(0.4)); crew.openCommands()
+            try? await Task.sleep(for: .seconds(1.6)); print("  stopped walking on \(on) at \(Int(was.x)), then at \(Int(feet().x))"); report("interrupted")
+            break
+        }
+        board.orderOut(nil); try? await Task.sleep(for: .seconds(3)); report("window-gone")
+    }
+
     /// `--only=commands`: types to the character on the desktop, takes commands back, and tucks it away. About 30 seconds.
     private static func commands(_ model: AppModel, _ dir: String) async {
         CrewController.testing = true
@@ -320,7 +379,7 @@ enum Snapshotter {
             ForEach(messages) { m in HStack(alignment: .top, spacing: 0) { CrewView(act: .gesture(m.kind.gesture)).frame(width: 128, height: 128); PaperTag(message: m, pointsLeft: true) } }
             PlainCard(message: messages[0], answer: { _ in }, close: {})
         }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(hex: 0x6B5550)))
-        shot("gestures", 1050, 640, LazyVGrid(columns: Array(repeating: GridItem(.fixed(170)), count: 6)) {
+        shot("gestures", 1050, 860, LazyVGrid(columns: Array(repeating: GridItem(.fixed(170)), count: 6)) {
             ForEach(CrewGesture.allCases, id: \.self) { g in VStack(spacing: 0) { CrewView(act: .gesture(g), look: CrewMember.allCases[abs(g.rawValue.count) % 4].look, still: true).frame(width: 170, height: 185); Text(g.rawValue) } }
         }.background(Color(hex: 0x9FB0A8)))
         shot("feelings", 1200, 430, LazyVGrid(columns: Array(repeating: GridItem(.fixed(165)), count: 7)) {
@@ -340,7 +399,7 @@ enum Snapshotter {
             for i in Shop.items where i.category == .appIcon { if let p = DockIcon.image(i.id, side: 512, margin: 0.098) { try? NSBitmapImageRep(cgImage: p).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/shopicon-\(i.id).png")) } }
         }
         for t in SettingsTab.allCases { shots.append(Shot(name: "settings-\(t.rawValue)", size: CGSize(width: 780, height: 720), view: AnyView(SettingsView(ownWindow: true).environment(model).themed(model).onAppear { model.settingsTab = t }), titled: true)) }
-        shots.append(Shot(name: "settings-crew-large", size: CGSize(width: 780, height: 720), view: AnyView(SettingsView(ownWindow: true).environment(model).themed(model).onAppear { model.settingsTab = .crew; model.update { $0.crewSize = AppSettings.crewSizes.upperBound } }), titled: true))
+        shots.append(Shot(name: "settings-crew-large", size: CGSize(width: 780, height: 720), view: AnyView(SettingsView(ownWindow: true).environment(model).themed(model).onAppear { model.settingsTab = .crew; model.update { $0.crewRange = .perch; $0.crewSize = AppSettings.crewSizes.upperBound } }), titled: true))
         for p in 0..<9 { shot("onboarding-\(p + 1)", 720, 630, OnboardingView(startPage: p)) }
         shots.append(Shot(name: "break", size: CGSize(width: 400, height: 600), view: AnyView(BreakView().environment(model).themed(model).onAppear { model.breakSession = BreakSession(.stretch, wheelchair: false) })))
 
@@ -391,6 +450,7 @@ enum Snapshotter {
         if filter?.contains("permission") == true { await permission(openDashboard) }
         if filter?.contains("commands") == true { await commands(model, dir) }
         if filter?.contains("play") == true { await play(model, dir) }
+        if filter?.contains("moves") == true { await moves(model, dir) }
         if filter?.contains("desk") == true { await desk(model, dir) }
     }
 }

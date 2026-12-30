@@ -95,15 +95,14 @@ public enum TonePreset: String, Codable, CaseIterable, Sendable, Identifiable {
 
 /// How far the character may go on the desktop (spec CH2 and CH14). The screen shows it as one switch and a second choice.
 public enum CrewRange: String, Codable, CaseIterable, Sendable, Identifiable {
-    case errands, perch, roam, off
+    case errands, perch, off
     public var id: String { rawValue }
     /// "Keep on screen" is on.
-    public var staysOnScreen: Bool { self == .perch || self == .roam }
+    public var staysOnScreen: Bool { self == .perch }
     public var label: String {
         switch self {
         case .errands: "Only for reminders"
-        case .perch: "Stay put"
-        case .roam: "Stroll"
+        case .perch: "Keep on screen"
         case .off: "Never"
         }
     }
@@ -199,6 +198,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var crewOn = false
     public var crewLook = CrewMember.mina.look
     public var crewRange: CrewRange = .errands
+    /// "Moves around", while it is kept on screen.
+    public var crewPace: CrewPace = .sometimes
     /// Height of the character on the desktop, in points.
     public var crewSize = 96
     public static let crewSizes = 64...200
@@ -229,7 +230,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// its default instead of making every saved choice unreadable.
     public static func reading(_ data: Data) -> AppSettings {
         let encoder = JSONEncoder(), decoder = JSONDecoder()
-        guard let saved = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+        guard var saved = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               var merged = (try? encoder.encode(AppSettings())).flatMap({ try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any]
         else { return AppSettings() }
         func read(_ object: [String: Any]) -> AppSettings? {
@@ -237,6 +238,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         }
         // Up to 0.5 the companion was one of three animals. Whoever had one keeps company.
         if let old = saved["companion"] as? String, old != "none", saved["crewOn"] == nil { merged["crewOn"] = true }
+        // Up to 0.12 strolling was a place of its own.
+        if saved["crewRange"] as? String == "roam" { saved["crewRange"] = CrewRange.perch.rawValue }
         let all = merged.merging(saved.filter { merged[$0.key] != nil }) { $1 }
         if let s = read(all) { return s }
         for (key, value) in saved where merged[key] != nil {

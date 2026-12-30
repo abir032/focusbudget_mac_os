@@ -293,9 +293,11 @@ extension AppModel {
         if meetings.contains(where: { $0.interval.contains(now) }) { return true }
         if calendarWindows().blocks.contains(where: { $0.interval.contains(now) }) { return true }
         if let f = frontBundleID, settings.presentingBundleIDs.contains(f) { return true }
-        if settings.respectDND, focusStatusAuthorized, INFocusStatusCenter.default.focusStatus.isFocused == true { return true }
+        if settings.respectDND, inDoNotDisturb { return true }
         return false
     }
+    /// False as well when macOS does not let the app see it.
+    var inDoNotDisturb: Bool { focusStatusAuthorized && INFocusStatusCenter.default.focusStatus.isFocused == true }
 
     private func handle(_ commands: [NudgeCommand]) {
         let cal = dayCal.calendar

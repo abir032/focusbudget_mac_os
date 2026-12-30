@@ -17,7 +17,7 @@ struct CommandAnswer {
 }
 
 extension AppModel {
-    private var commandFacts: CommandFacts { CommandFacts(blocks: templates, running: activeBlock != nil, paused: isPaused) }
+    private var commandFacts: CommandFacts { CommandFacts(blocks: templates, running: activeBlock != nil, paused: isPaused, companion: settings.crewOn) }
     private func time(_ d: Date) -> String { FBFormat.hhmm(d, calendar: dayCal.calendar) }
     private func count(_ n: Int, _ one: String) -> String { "\(n) \(one)\(n == 1 ? "" : "s")" }
 
@@ -40,6 +40,11 @@ extension AppModel {
         case .task(let s): return ("Add “\(s)”", !planActive ? "Needs the plan" : focusList.count < 3 ? "To today’s list" : "Today’s list is full")
         case .more(let m): return ("Add \(count(m, "minute")) to today", "Makes it \(budgetMinToday + m)")
         case .hide: return crewHidden ? ("Bring \(settings.crewLook.name) back", "") : ("Hide for an hour", "Back at \(time(t.addingTimeInterval(3600)))")
+        case .go(.sit): return ("Sit down", "On a window")
+        case .go(.work): return ("Work next to me", "Laptop out")
+        case .go(.come): return ("Come here", "Nearest place to stand")
+        case .go(.elsewhere): return ("Go somewhere else", "")
+        case .stay: return ("Stay there", "Stops moving around")
         case .open(let s): return ("Open \(DashboardSection(rawValue: s)?.title ?? s)", "")
         }
     }
@@ -71,6 +76,21 @@ extension AppModel {
         case .hide:
             if crewHidden { hideCrewForAnHour(); return CommandAnswer(text: "Back.", seconds: 2) }
             return CommandAnswer(text: "See you at \(time(clock.now().addingTimeInterval(3600))).", seconds: 1.4, feeling: .calm, after: { [weak self] in if self?.crewHidden == false { self?.hideCrewForAnHour() } })
+        case .go(let w):
+            if crewHidden { hideCrewForAnHour() }
+            let go: () -> Void = { [weak self] in self?.crew?.go(w) }
+            guard settings.crewRange.staysOnScreen else {
+                return CommandAnswer(text: "I only come out for reminders.", seconds: 6, feeling: .calm, buttons: [("Keep me on screen", { [weak self] in
+                    self?.update { $0.crewRange = .perch }
+                    return CommandAnswer(text: "I’ll stay on screen.", seconds: 1.6, after: go)
+                })])
+            }
+            // It says something itself when it is there.
+            return CommandAnswer(text: "", after: go)
+        case .stay:
+            let before = settings.crewPace
+            update { $0.crewPace = .never }
+            return CommandAnswer(text: "I’ll stay here.", seconds: 5, feeling: .calm, buttons: before == .never ? [] : [undo("I’ll move around again.") { [weak self] in self?.update { $0.crewPace = before } }])
         case .open(let s):
             guard let section = DashboardSection(rawValue: s) else { return CommandAnswer(text: CommandParser.example) }
             dashboardSection = section

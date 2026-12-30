@@ -146,6 +146,10 @@ enum SelfTest {
         _ = model.carryOut(.more(10)).buttons[0].act()
         check("Strict keeps its daily limit", model.carryOut(.more(10)).buttons.isEmpty && model.budgetMinToday == 70)
         undo(model.carryOut(.pause(nil))); check("pause taken back", !model.isPaused)
+        let stay = model.carryOut(.stay); let stopped = model.settings.crewPace == .never
+        undo(stay); check("“stay there”, and taken back", stopped && model.settings.crewPace == .sometimes)
+        model.update { $0.crewRange = .errands }
+        _ = model.carryOut(.go(.sit)).buttons.first?.act(); check("asks before it stays on screen", model.settings.crewRange == .perch)
         model.update { $0.remindersEnabled = true }
         let task = model.carryOut(.task("call the zebra bank"))
         check("task on today’s list", model.currentTask?.title == "call the zebra bank", task.text)

@@ -14,6 +14,10 @@ public enum Command: Equatable, Sendable {
     case more(Int)
     case hide
     case open(String)
+    /// Where it should be and what it should do there.
+    case go(CrewWish)
+    /// Stops moving around.
+    case stay
 }
 
 public struct CommandFacts: Sendable {
@@ -21,7 +25,9 @@ public struct CommandFacts: Sendable {
     public var blocks: [BlockTemplate]
     public var running: Bool
     public var paused: Bool
-    public init(blocks: [BlockTemplate], running: Bool, paused: Bool) { self.blocks = blocks; self.running = running; self.paused = paused }
+    /// There is a character that can be told where to go.
+    public var companion: Bool
+    public init(blocks: [BlockTemplate], running: Bool, paused: Bool, companion: Bool = false) { self.blocks = blocks; self.running = running; self.paused = paused; self.companion = companion }
 }
 
 extension BlockTemplate {
@@ -46,7 +52,7 @@ public enum CommandParser {
     public static func suggestions(_ f: CommandFacts) -> [Command] {
         let pause: Command = f.paused ? .resume : .pause(nil)
         if f.running { return [.stop, .left, .next, pause, .hide] }
-        return [.block(.focus, minutes: 25)] + f.blocks.filter { $0.id == "gym" }.map { .block($0, minutes: $0.defaultMin) } + [.left, pause, .hide]
+        return [.block(.focus, minutes: 25)] + f.blocks.filter { $0.id == "gym" }.map { .block($0, minutes: $0.defaultMin) } + [.left, f.companion && !f.paused ? .go(.work) : pause, .hide]
     }
 
     /// Everything the text can mean, the best first. Empty when it means nothing: there is never a guess.
@@ -61,14 +67,23 @@ public enum CommandParser {
         if let own = f.blocks.filter({ has(s, NSRegularExpression.escapedPattern(for: $0.name.lowercased())) }).max(by: { $0.name.count < $1.name.count }), !BlockTemplate.presets.contains(where: { $0.id == own.id }) {
             return [.block(own, minutes: length(m, own))]
         }
+        // Half of "work next to me" must not start a focus block.
+        if f.companion, s.count > 5, "work next to me".hasPrefix(s) { return [.go(.work)] }
         var out: [Command] = []
         func add(_ c: Command) { if !out.contains(c) { out.append(c) } }
         if starts(s, "stop|end|done|finish(ed)?|cancel") { add(.stop) }
         if starts(s, "resume|continue|unpause") { add(.resume) } else if starts(s, "pause") { add(f.paused ? .resume : .pause(m)) }
         if has(s, "left|budget|remain(s|ing)?|how (much|many)") { add(.left) }
-        if has(s, "next|what now|calendar") { add(.next) }
+        if has(s, "next(?! to )|what now|calendar") { add(.next) }
         if starts(s, "hide|go away|leave|quiet|shh+") { add(.hide) }
         let opened = s.replacingOccurrences(of: #"^(open|show)( me)?( the| my)?\s+"#, with: "", options: .regularExpression)
+        if f.companion, m == nil {
+            if starts(s, "stay|don't move|keep still|stand still") { add(.stay) }
+            if starts(s, "sit") { add(.go(.sit)) }
+            if has(s, "laptop|(work|type|study) (too|next to me|with me|beside me)") { add(.go(.work)) }
+            if starts(s, "come") { add(.go(.come)) }
+            if has(s, "somewhere|jump") || starts(s, "move") { add(.go(.elsewhere)) }
+        }
         for p in screens where opened != s ? has(opened, p.words) : s.range(of: "^(\(p.words))$", options: .regularExpression) != nil { add(.open(p.name)) }
         guard out.isEmpty else { return out }
         let known = f.blocks + [.focus, .prayer]
@@ -77,6 +92,7 @@ public enum CommandParser {
         guard s.count > 1, s.allSatisfy({ $0.isLetter || $0 == " " }) else { return [] }
         let simple: [(String, Command)] = [("stop", .stop), ("pause", f.paused ? .resume : .pause(nil)), ("resume", .resume), ("how much is left", .left), ("what's next", .next), ("whats next", .next), ("hide", .hide)]
         for (word, c) in simple where word.hasPrefix(s) { add(c) }
+        if f.companion { for (word, c) in [("sit", Command.go(.sit)), ("come here", .go(.come)), ("go somewhere else", .go(.elsewhere)), ("stay there", .stay)] where word.hasPrefix(s) { add(c) } }
         for t in known where t.name.lowercased().hasPrefix(s) { add(.block(t, minutes: t.defaultMin)) }
         for p in screens where "open \(p.name)".hasPrefix(s) || p.name.hasPrefix(s) { add(.open(p.name)) }
         return Array(out.prefix(5))
