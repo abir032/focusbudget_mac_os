@@ -135,6 +135,10 @@ struct OnboardingView: View {
                 }
             }
             .frame(width: 548).frame(maxWidth: .infinity).padding(.top, 10)
+            // Offered once, and off unless it is chosen (spec CH14).
+            SwitchRow(title: "Keep \(member.name) on screen", detail: "Off: only comes out for reminders",
+                      on: Binding(get: { model.settings.crewRange.staysOnScreen }, set: { on in model.update { $0.crewRange = on ? .perch : .errands } }))
+                .padding(.horizontal, 53).padding(.top, 8)
             HStack(spacing: 12) {
                 back; Spacer(); count
                 Button("No character") { model.update { $0.crewOn = false }; page += 1 }.buttonStyle(.outline(height: 40))

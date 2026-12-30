@@ -99,6 +99,13 @@ enum SelfTest {
         if model.status != .tracking { print("SKIP  focus window end said once: this Mac is \(model.status)") } else { check("focus window end said once", said == 1 && model.windowEndSaidFor.count == 1, "\(said)") }
 
         // Entitlements: a free install has no Pro until a feature is used.
+        var seen = PresenceFacts()
+        check("kept on screen", PresencePolicy.stays(seen))
+        seen.fullScreen = true; let away = !PresencePolicy.stays(seen); seen.overFullScreen = true
+        check("full screen only when allowed", away && PresencePolicy.stays(seen))
+        seen.presenting = true
+        check("never over a presentation", !PresencePolicy.mayBeSeen(seen))
+
         check("trial started on first Pro use", { if case .trial = model.entitlements.status { true } else { false } }())
 
         print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) CHECK(S) FAILED")

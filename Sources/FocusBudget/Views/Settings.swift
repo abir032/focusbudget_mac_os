@@ -422,12 +422,19 @@ private struct CrewTab: View {
         .sheet(isPresented: $making) { MakeCharacterView { making = false } }
         .sheet(isPresented: $pro) { ProSheet(feature: .playfulLayer) }
         SettingsGroup(title: "On the desktop") {
-            MenuRow(title: "Where it can go", detail: s.crewRange.blurb, options: CrewRange.allCases.map { ($0, $0.label + ($0 == .roam && !model.isPro ? " (Pro)" : "")) }, value: proOnly(\.crewRange) { $0 == .roam })
+            SwitchRow(title: "Keep \(s.crewLook.name) on screen", detail: "Always there, also when Productive Mode is off",
+                      on: Binding(get: { s.crewRange.staysOnScreen }, set: { on in model.update { $0.crewRange = on ? .perch : .errands } }))
+            if s.crewRange.staysOnScreen {
+                SegmentRow(title: "When nothing is happening", detail: model.isPro ? nil : "Stroll is part of Pro", options: [(CrewRange.perch, "Stay put"), (.roam, "Stroll")], value: proOnly(\.crewRange) { $0 == .roam })
+                SwitchRow(title: "Over full-screen apps", on: model.binding(\.crewOverFullScreen))
+            } else {
+                SegmentRow(title: "Comes out", options: [(CrewRange.errands, "Only for reminders"), (.off, "Never")], value: model.binding(\.crewRange))
+            }
             SegmentRow(title: "Size", options: [(72, "Small"), (96, "Medium"), (128, "Large")], value: model.binding(\.crewSize))
             SegmentRow(title: "Temperament", detail: model.isPro ? nil : "Part of Pro", options: Temperament.allCases.map { ($0, $0.label) }, value: proOnly(\.temperament) { $0 != .calm })
         }
         .disabled(!s.crewOn).opacity(s.crewOn ? 1 : 0.5)
-        SettingsGroup(title: "What it tells you") {
+        SettingsGroup(title: "What \(s.crewLook.name) reminds you about") {
             topics("Budget and drifting", [.drift, .budget])
             topics("Meetings", [.meetings])
             topics("Tasks and blocks", [.tasks, .blocks])

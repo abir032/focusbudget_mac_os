@@ -44,6 +44,7 @@ Newest first. Version numbers follow the design package.
 - Two new kinds of things in the shop: textures for the day strip and other app icons. An icon shows in the Dock while the app is open.
 - You can click, stroke and carry the character while it brings a reminder, also on its way in. The reminder still arrives, in the same words.
 - Fixed: a blue focus box around the character when the menu bar window opened. It shows only when you use the keyboard.
+- Settings, Crew: "Keep Mina on screen". The character is then always there: with Productive Mode off, while paused, in a meeting and while a block runs. It speaks from where it stands. On a low battery it stays but does not move. It leaves for presentations, and for full-screen apps unless you allow those.
 - Settings, General: save one of four matching wallpapers. The app never changes the wallpaper itself.
 - You can play with the character inside the app too: click it, stroke its hair, pick it up, shake it and drop it. Beside the pier it falls into the water and climbs out again.
 - Carried, it swings from its hand. Let go, it flies on a little, falls with its arms up and bends its knees once.

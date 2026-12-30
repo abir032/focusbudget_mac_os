@@ -58,10 +58,12 @@ public enum CrewPlay {
     public static func hopHeight(_ p: Double, rise: Double) -> Double { 4 * max(0.45, rise * 0.35 + 0.55) * p * (1 - p) }
 }
 
-/// The last spot it was put on: an edge and a percentage, never pixels or a window's name.
+/// The last spot it was put on: a display, an edge and a percentage, never pixels or a window's name.
 public struct CrewPerch: Codable, Equatable, Sendable {
     public var onWindow: Bool
     public var share: Double
-    public init(onWindow: Bool, share: Double) { self.onWindow = onWindow; self.share = max(0, min(1, share)) }
-    public func near(_ o: CrewPerch) -> Bool { onWindow == o.onWindow && abs(share - o.share) < CrewPlay.homeWidth }
+    /// The display it was put on. Missing or gone means the main one.
+    public var display: String?
+    public init(onWindow: Bool, share: Double, display: String? = nil) { self.onWindow = onWindow; self.share = max(0, min(1, share)); self.display = display }
+    public func near(_ o: CrewPerch) -> Bool { onWindow == o.onWindow && (display == nil || o.display == nil || display == o.display) && abs(share - o.share) < CrewPlay.homeWidth }
 }

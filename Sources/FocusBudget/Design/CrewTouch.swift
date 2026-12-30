@@ -67,7 +67,7 @@ final class StageCrewNSView: TouchCrewView {
 
     private static let all = NSHashTable<StageCrewNSView>.weakObjects()
     /// There is never more than one of it on screen, so the desktop one leaves while this is true.
-    static var inFront: Bool { NSApp.isActive && all.allObjects.contains { $0.window?.isKeyWindow == true && !$0.isHiddenOrHasHiddenAncestor } }
+    static var inFront: Bool { NSApp?.isActive == true && all.allObjects.contains { $0.window?.isKeyWindow == true && !$0.isHiddenOrHasHiddenAncestor } }
 
     private enum Mode { case rest, held, fall, hop(from: CGPoint, to: CGPoint, began: Double), water(since: Double) }
     private var mode = Mode.rest

@@ -72,16 +72,8 @@ struct MakeCharacterView: View {
                         chip("Prosthesis", on: look.prosthesis) { look.prosthesis.toggle() }
                     }
                 }
-                Text("Where it can go").font(.system(size: 14, weight: .semibold)).padding(.top, 20).padding(.bottom, 6)
-                ForEach(CrewRange.allCases) { r in
-                    Button { if r == .roam { need { range = r } } else { range = r } } label: {
-                        HStack(spacing: 10) {
-                            Circle().strokeBorder(range == r ? FB.Ink.ink : FB.Ink.stone, lineWidth: range == r ? 4.5 : 1.2).frame(width: 15, height: 15)
-                            Text(r.label).fontWeight(.medium).frame(width: 106, alignment: .leading)
-                            Text(r.blurb).foregroundStyle(FB.Ink.ink2)
-                        }.frame(height: 27).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityAddTraits(range == r ? .isSelected : [])
-                }
+                SwitchRow(title: "Keep \(look.name.isEmpty ? look.member.name : look.name) on screen", detail: "Off: only comes out for reminders",
+                          on: Binding(get: { range.staysOnScreen }, set: { range = $0 ? .perch : .errands })).padding(.top, 14)
                 Spacer(minLength: 16)
                 HStack(spacing: 10) {
                     if !model.isPro { Text("Skin, headwear and aids are free.").foregroundStyle(FB.Ink.ink2) }

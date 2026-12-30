@@ -7,7 +7,7 @@ A macOS 26 menu-bar app (Swift package, SwiftUI and AppKit, no third-party code)
 - `Sources/FBCore`: pure logic. No UI and no I/O. Put rules here so they can be tested.
 - `Sources/FBStore`: SQLite.
 - `Sources/FocusBudget`: the app. `Design/` has tokens, chart marks, controls, the living scene and the character drawing, `Views/` the screens, `Model/` the `AppModel`, `Services/` the system adapters.
-- `docs/Focus-Budget-Package`: the current spec, UI guidelines, canvas and character sources, version 0.11. Not in git. `docs/design-package` is the old version 0.5. `docs/plans`: plans for later versions.
+- `docs/Focus-Budget-Package`: the current spec, UI guidelines, canvas and character sources, version 0.12. Not in git. `docs/design-package` is the old version 0.5. `docs/plans`: plans for later versions.
 
 ## Commands
 
@@ -22,6 +22,7 @@ A macOS 26 menu-bar app (Swift package, SwiftUI and AppKit, no third-party code)
 - The living scene never takes statistics as input. It is not a reward and not a sign of how the day went. Its motion rules are in `SceneMotion` and its timings in `SceneTiming`.
 - Categories are told apart by fill (`fillCategory` in `Marks.swift`), never by hue. The live colour marks one live or chosen thing per view and never means good or bad.
 - The character reacts to how it is treated and to what the app does, never to how much was worked. Its words are fixed in `CrewLines` and `CrewVoice`.
+- Being on screen (`PresencePolicy`) and speaking (`CrewDirector`) are two decisions. Limits on reminders never hide the character.
 - Every reminder goes through `AppModel.send` and `CrewDirector`, so it arrives exactly once: in person, as a card or as a notification.
 - Only counts of messages are stored, for 14 days. Window frames are read to find a place to stand, never window titles.
 - `--demo` must never open the real database.

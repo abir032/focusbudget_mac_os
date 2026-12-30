@@ -70,11 +70,20 @@ extension AppModel {
     func crewFacts() -> CrewFacts {
         let any = CGEventType(rawValue: ~0)!
         let typed = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any)
-        let inMeeting = calendarMeeting
         return CrewFacts(now: now, dayKey: dayKey, crewOn: settings.crewOn, range: settings.crewRange, topics: Set(settings.crewTopics),
-                         mayAppear: !crewHidden && !DeskSurfaces.fullScreenAppInFront && !inMeeting && !Power.saving
+                         mayAppear: PresencePolicy.mayBeSeen(presenceFacts) && !DeskSurfaces.fullScreenAppInFront && !calendarMeeting && !Power.saving
                             && (activeBlock == nil || director.queue.first?.kind == .blockDone),
                          secondsSinceInput: typed)
+    }
+
+    /// Everything that decides whether it may be on screen.
+    var presenceFacts: PresenceFacts {
+        var f = PresenceFacts()
+        f.crewOn = settings.crewOn; f.range = settings.crewRange; f.hidden = crewHidden
+        f.fullScreen = DeskSurfaces.fullScreenAppInFront; f.overFullScreen = settings.crewOverFullScreen
+        f.presenting = NSWorkspace.shared.frontmostApplication?.bundleIdentifier.map(settings.presentingBundleIDs.contains) ?? false
+        f.guidedBreak = breakSession != nil; f.shownInApp = StageCrewNSView.inFront
+        return f
     }
 
     var crewHidden: Bool { (crewHiddenUntil ?? .distantPast) > now }

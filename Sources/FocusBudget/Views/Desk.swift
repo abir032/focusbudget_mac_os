@@ -33,6 +33,14 @@ enum DeskSurfaces {
     }
 }
 
+extension NSScreen {
+    /// The same after a restart, unlike the display number.
+    var name: String? {
+        guard let id = deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID, let u = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue() else { return nil }
+        return CFUUIDCreateString(nil, u) as String
+    }
+}
+
 // MARK: - Tag and card
 
 struct PaperTag: View {
@@ -172,10 +180,11 @@ final class CrewController: NSObject, CrewPresenter {
     init(model: AppModel) { self.model = model }
 
     private var size: CGFloat { CGFloat(model.settings.crewSize) }
-    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    /// Saving power stops every movement too, but it stays and still takes commands.
+    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || Power.saving }
     /// A hat stands taller than the figure's frame.
     private var headroom: CGFloat { (size * 0.09).rounded(.up) }
-    private var stays: Bool { [.perch, .roam].contains(model.settings.crewRange) }
+    private var stays: Bool { model.settings.crewRange.staysOnScreen }
     /// Soles above the panel's bottom edge.
     private var sole: CGFloat { size * (1 - CrewArt.floor / CrewArt.frame.height) }
 
@@ -188,9 +197,11 @@ final class CrewController: NSObject, CrewPresenter {
         p.isFloatingPanel = true; p.level = level; p.hidesOnDeactivate = false
         p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = false
         p.becomesKeyOnlyIfNeeded = true; p.isReleasedWhenClosed = false
-        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        p.collectionBehavior = spaces
         return p
     }
+    /// It joins full-screen spaces only when that was asked for.
+    private var spaces: NSWindow.CollectionBehavior { model.settings.crewOverFullScreen && stays ? [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle] : [.canJoinAllSpaces, .ignoresCycle] }
     private func host<V: View>(_ v: V, level: NSWindow.Level = .statusBar) -> NSPanel {
         let h = NSHostingView(rootView: v.environment(model).themed(model))
         return panel(h, size: h.fittingSize, level: level)
@@ -203,6 +214,7 @@ final class CrewController: NSObject, CrewPresenter {
     private func dress() {
         guard let c = crew else { return }
         c.look = model.settings.crewLook
+        if let f = figure, f.collectionBehavior != spaces { f.collectionBehavior = spaces }
         c.level = max(0, 1 - model.budget.fraction)
         c.worn = model.wornItems
         c.speed = model.settings.temperament.speed
@@ -396,9 +408,9 @@ final class CrewController: NSObject, CrewPresenter {
     /// Edge and percentage of where it is now.
     private func perch() -> CrewPerch? {
         let x = at.x + size / 2
-        if let on = perchedOn { return DeskSurfaces.windows().first { $0.id == on.id }.map { CrewPerch(onWindow: true, share: on.dx / $0.frame.width) } }
+        if let on = perchedOn { return DeskSurfaces.windows().first { $0.id == on.id }.map { CrewPerch(onWindow: true, share: on.dx / $0.frame.width, display: screen.name) } }
         let v = screen.visibleFrame
-        return CrewPerch(onWindow: false, share: (x - v.minX) / v.width)
+        return CrewPerch(onWindow: false, share: (x - v.minX) / v.width, display: screen.name)
     }
 
     // MARK: Messages
@@ -412,6 +424,13 @@ final class CrewController: NSObject, CrewPresenter {
     }
 
     private func run(_ m: CrewMessage) async {
+        if stays {
+            if figure?.isVisible != true { takePlace() } else if !onSurface { await fall() }
+            guard !Task.isCancelled, !carrying else { return }
+            announce(m.text)
+            await tell(m)
+            return
+        }
         let s = spot(), v = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
         if figure?.isVisible == true, abs(figure!.frame.minY - s.point.y) < 2 { await walk(to: s.point.x) }
         else {
@@ -517,36 +536,58 @@ final class CrewController: NSObject, CrewPresenter {
 
     // MARK: Staying on the desktop
 
+    /// Its soles are on an edge, not in the air.
+    private var onSurface: Bool { abs(at.y - (surface(under: at, DeskSurfaces.windows()).y - sole)) < 3 }
+
+    /// Back to where it was put last: a display, an edge and a percentage.
+    private func takePlace() {
+        let saved = model.store.value(CrewPerch.self, for: "crewPerch", table: "meta") ?? CrewPerch(onWindow: false, share: 0.86)
+        let screen = NSScreen.screens.first { $0.name == saved.display } ?? NSScreen.screens[0], v = screen.visibleFrame
+        if saved.onWindow, let w = DeskSurfaces.front, w.frame.maxY + size < v.maxY, v.intersects(w.frame) {
+            bringFigure(at: origin(x: w.frame.minX + w.frame.width * saved.share, y: w.frame.maxY)); perchedOn = (w.id, w.frame.width * saved.share)
+        } else { bringFigure(at: origin(x: v.minX + v.width * (saved.onWindow ? 0.86 : saved.share), y: v.minY)); perchedOn = nil }
+        nextStroll = Date().addingTimeInterval(120)
+    }
+    /// Goes along with its window. False when that window is gone.
+    private func keepToWindow() -> Bool {
+        guard let on = perchedOn, let f = figure else { return true }
+        guard let w = DeskSurfaces.windows().first(where: { $0.id == on.id }), on.dx < w.frame.width, w.frame.maxY + size < screen.frame.maxY else { return false }
+        let o = origin(x: w.frame.minX + on.dx, y: w.frame.maxY)
+        f.setFrameOrigin(NSPoint(x: o.x, y: o.y - (crew?.seated == true ? seat : 0)))
+        return true
+    }
+    /// It must not be seen now, for example because a presentation started. What it was saying goes on as a card.
+    private func vanish(_ why: PresenceFacts) {
+        let m = showing
+        showing = nil
+        errand?.cancel(); chat?.cancel(); hideTag(); model.answerKey.unregister(); sendAway()
+        guard let m else { return }
+        model.crewFinished(m, .cancelled)
+        if m.kind.needsAnswer, !why.presenting { showCard(m) }
+    }
+
     /// Called every second. Keeps to its window, and leaves when it must not be seen.
     func refresh() {
         model.passMood()
-        guard showing == nil, !carrying else { return }
-        let s = model.settings
-        let mayStay = s.crewOn && stays && (!model.demo || Self.testing) && s.onboardingDone && !model.crewHidden && !DeskSurfaces.fullScreenAppInFront && breakPanel == nil && !StageCrewNSView.inFront
-        guard mayStay else {
-            if visiting, s.crewOn, !model.crewHidden, !DeskSurfaces.fullScreenAppInFront, breakPanel == nil, !StageCrewNSView.inFront { return }
-            if figure?.isVisible == true { errand?.cancel(); chat?.cancel(); hideTag(); sendAway() }
+        guard !carrying else { return }
+        let s = model.settings, facts = model.presenceFacts, seen = PresencePolicy.mayBeSeen(facts) || Self.testing && s.crewOn && s.crewRange != .off
+        if showing != nil {
+            if !seen { vanish(facts) } else if stays, tag != nil, !roomy, keepToWindow() { followTag() }
             return
         }
-        if figure?.isVisible != true {
-            let v = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
-            // Back to where it was put last: an edge and a percentage.
-            let saved = model.store.value(CrewPerch.self, for: "crewPerch", table: "meta") ?? CrewPerch(onWindow: false, share: 0.86)
-            if saved.onWindow, let w = DeskSurfaces.front, w.frame.maxY + size < v.maxY {
-                bringFigure(at: origin(x: w.frame.minX + w.frame.width * saved.share, y: w.frame.maxY)); perchedOn = (w.id, w.frame.width * saved.share)
-            } else { bringFigure(at: origin(x: v.minX + v.width * (saved.onWindow ? 0.86 : saved.share), y: v.minY)) }
-            nextStroll = Date().addingTimeInterval(120)
+        guard seen, stays, s.onboardingDone, !model.demo || Self.testing else {
+            if visiting, seen { return }
+            if figure?.isVisible == true { vanish(facts) }
+            return
         }
+        if figure?.isVisible != true || figure?.screen == nil { takePlace() }
         dress()
         guard tag == nil, !roomy, errand == nil || errand?.isCancelled == true || crew?.act != .gesture(.walk), let f = figure else { return }
         settle()
-        if let on = perchedOn {
-            if let w = DeskSurfaces.windows().first(where: { $0.id == on.id }), on.dx < w.frame.width, w.frame.maxY + size < screen.frame.maxY {
-                let o = origin(x: w.frame.minX + on.dx, y: w.frame.maxY)
-                f.setFrameOrigin(NSPoint(x: o.x, y: o.y - (crew?.seated == true ? seat : 0)))
-            } else { perchedOn = nil; errand = Task { [weak self] in await self?.fall() }; return }
-        }
-        crew?.act = model.jobAct ?? model.crewAlongside
+        // Its window closed, or the Dock or the display changed: it lands on whatever is below.
+        if !keepToWindow() || perchedOn == nil && !onSurface { perchedOn = nil; errand = Task { [weak self] in await self?.fall() }; return }
+        // Beside a running block it only rests. The time stands next to it.
+        crew?.act = model.jobAct ?? (model.activeBlock != nil && !model.inMeeting ? .gesture(.stand) : model.crewAlongside)
         sitOrStand()
         if let line = model.jobLine { showTag(message: nil, line: line); Task { [weak self] in try? await Task.sleep(for: .seconds(2.4)); self?.hideTag() } }
         let calm = model.activeBlock == nil && !Power.saving && !reduceMotion && model.crewFacts().secondsSinceInput > 2
@@ -704,7 +745,7 @@ final class CrewController: NSObject, CrewPresenter {
         add("Move to the next place", #selector(nextPlace))
         add("Stretch for two minutes", #selector(stretch))
         m.addItem(.separator())
-        choices("Where it can go", ranges.map { ($0.label, $0 == model.settings.crewRange) }, #selector(pickRange))
+        choices("On the desktop", ranges.map { ($0.label, $0 == model.settings.crewRange) }, #selector(pickRange))
         choices("Size", Self.sizes.map { ($0.1, $0.0 == model.settings.crewSize) }, #selector(pickSize))
         add("Hide for an hour", #selector(hideHour))
         return m

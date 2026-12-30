@@ -93,24 +93,18 @@ public enum TonePreset: String, Codable, CaseIterable, Sendable, Identifiable {
     public var label: String { rawValue.capitalized }
 }
 
-/// How far the character may go on the desktop (spec CH2).
+/// How far the character may go on the desktop (spec CH2 and CH14). The screen shows it as one switch and a second choice.
 public enum CrewRange: String, Codable, CaseIterable, Sendable, Identifiable {
     case errands, perch, roam, off
     public var id: String { rawValue }
+    /// "Keep on screen" is on.
+    public var staysOnScreen: Bool { self == .perch || self == .roam }
     public var label: String {
         switch self {
-        case .errands: "Errands only"
-        case .perch: "Perch"
-        case .roam: "Free roam"
-        case .off: "Off the desktop"
-        }
-    }
-    public var blurb: String {
-        switch self {
-        case .errands: "Comes out to tell you something, then leaves"
-        case .perch: "Sits on the Dock or a window edge"
-        case .roam: "Wanders along your window edges"
-        case .off: "Stays in the menu bar"
+        case .errands: "Only for reminders"
+        case .perch: "Stay put"
+        case .roam: "Stroll"
+        case .off: "Never"
         }
     }
 }
@@ -206,6 +200,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var crewLook = CrewMember.mina.look
     public var crewRange: CrewRange = .errands
     public var crewSize = 96
+    public var crewOverFullScreen = false
     public var temperament: Temperament = .calm
     public var crewTopics: [CrewTopic] = CrewTopic.allCases
     public var crewSounds = false
