@@ -250,6 +250,7 @@ enum Snapshotter {
         }
         if filter?.contains("real") == true { model.settingsTab = .crew; await real(model, dir, openDashboard, openSettings) }
         if filter?.contains("layers") == true { layers(dir) }
+        if filter?.contains("wallpapers") == true { for m in SceneMood.allCases { print("wallpaper \(m.rawValue): \(WallpaperRow.write(m, to: URL(fileURLWithPath: "\(dir)/wallpaper-\(m.rawValue).jpg")))") } }
         if filter?.contains("layers") == true {
             for (mood, size) in [(SceneMood.day, CGSize(width: 400, height: 600)), (.night, CGSize(width: 364, height: 196))] {
                 let v = SceneNSView(mood: mood, focus: CGPoint(x: 0.5, y: 0.5), zones: [.init(x: 0.2...0.8, y: 0.8...0.9)])

@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import AppKit
 import UserNotifications
 import FBCore
@@ -210,6 +211,50 @@ struct WorkHoursPickers: View {
     }
 }
 
+/// Four stills to save (spec PL4). The app never changes the wallpaper itself.
+struct WallpaperRow: View {
+    @State private var saved: String?
+    @State private var small: [SceneMood: CGImage] = [:]
+
+    var body: some View {
+        SettingsRow(title: "Matching wallpapers", detail: saved ?? "Save one, then set it in System Settings, Wallpaper") {
+            HStack(spacing: 8) {
+                ForEach(SceneMood.allCases, id: \.self) { m in
+                    Button { save(m) } label: {
+                        ZStack { FB.Ink.tape; if let i = small[m] { Image(decorative: i, scale: 2).resizable().aspectRatio(contentMode: .fill) } }
+                            .frame(width: 56, height: 35).clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(FB.Ink.edge))
+                    }
+                    .buttonStyle(.plain).help("Save \(m.wallpaperName)…").accessibilityLabel("Save the \(m.wallpaperName.lowercased()) wallpaper")
+                }
+            }
+        }
+        .task { for m in SceneMood.allCases where small[m] == nil { small[m] = await Task.detached { Self.thumbnail(m) }.value } }
+    }
+
+    nonisolated private static func thumbnail(_ m: SceneMood) -> CGImage? {
+        guard let url = AppResource.url("Scenes/islands-\(m.rawValue).webp"), let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 160] as CFDictionary)
+    }
+
+    private func save(_ m: SceneMood) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.jpeg]
+        panel.nameFieldStringValue = "Focus Budget, \(m.wallpaperName).jpg"
+        panel.directoryURL = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        saved = Self.write(m, to: url) ? "Saved as \(url.lastPathComponent). Set it in System Settings, Wallpaper" : "It could not be saved there. Try another folder"
+    }
+    static func write(_ m: SceneMood, to url: URL) -> Bool {
+        guard let art = ScenePicture.art(m), let out = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { return false }
+        CGImageDestinationAddImage(out, art, [kCGImageDestinationLossyCompressionQuality: 0.95] as CFDictionary)
+        return CGImageDestinationFinalize(out)
+    }
+}
+extension SceneMood {
+    var wallpaperName: String { switch self { case .dawn: "Early morning"; case .day: "Daytime"; case .dusk: "Evening"; case .night: "Night" } }
+}
+
 struct Quiet: View {
     let text: String
     init(_ t: String) { text = t }
@@ -240,6 +285,7 @@ private struct GeneralTab: View {
         SettingsGroup(title: "Appearance") {
             SegmentRow(title: "Look", options: AppearanceChoice.allCases.map { ($0, $0.label) }, value: model.binding(\.appearance))
             MenuRow(title: "Scene", detail: "The islands behind the window", options: SceneChoice.allCases.map { ($0, $0.label) }, value: model.binding(\.scene))
+            WallpaperRow()
             MenuRow(title: "Live colour", detail: "Marks what is live or chosen", options: LiveColourChoice.allCases.map { ($0, $0.label) }, value: model.binding(\.liveColour))
         }
         SettingsGroup(title: "Shortcuts") {
