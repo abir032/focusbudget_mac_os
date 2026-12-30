@@ -471,6 +471,7 @@ private struct PrivacyTab: View {
     @State private var showExcluded = false
     @State private var showRules = false
     @State private var showDelete = false
+    @State private var showExport = false
     @State private var exportDone: String?
 
     var body: some View {
@@ -504,13 +505,14 @@ private struct PrivacyTab: View {
         .sheet(isPresented: $showRules) { RulesSheet() }
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Button("Export my data") { export() }.buttonStyle(.outline)
+                Button("Export my data…") { showExport = true }.buttonStyle(.outline)
                 Spacer()
                 Button("Delete data…") { showDelete = true }.buttonStyle(.outline)
             }
             if let exportDone { Text(exportDone).foregroundStyle(FB.Ink.ink2) }
         }
         .sheet(isPresented: $showDelete) { DeleteSheet() }
+        .sheet(isPresented: $showExport) { ExportSheet { exportDone = $0 } }
     }
 
     private var excludedCount: String { let n = model.settings.excludedBundleIDs.count + model.settings.excludedHosts.count; return n == 0 ? "None yet" : n == 1 ? "1 item" : "\(n) items" }
@@ -523,19 +525,50 @@ private struct PrivacyTab: View {
                       Task { calendar ? await model.connectCalendar() : await model.connectReminders() }
                   }))
     }
+}
+
+/// What leaves the app and for which days (spec S11).
+private struct ExportSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var everything = true
+    @State private var from = Calendar.current.date(byAdding: .day, value: -30, to: Date())!
+    @State private var to = Date()
+    @State private var activities = true
+    var say: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Export").font(.system(size: 17, weight: .semibold)).padding(.bottom, 8)
+            SegmentRow(title: "Days", options: [(true, "Everything"), (false, "Choose days")], value: $everything)
+            if !everything {
+                SettingsRow(title: "From") { DatePicker("From", selection: $from, displayedComponents: .date).labelsHidden() }
+                SettingsRow(title: "To") { DatePicker("To", selection: $to, displayedComponents: .date).labelsHidden() }
+            }
+            SwitchRow(title: "Include every activity", detail: activities ? "Which app or site, and when" : "Daily totals only", on: $activities)
+            Quiet("Saves CSV and JSON files to a folder you choose. Nothing is uploaded.")
+            HStack { Spacer(); Button("Cancel") { dismiss() }.buttonStyle(.outline).keyboardShortcut(.cancelAction); Button("Choose a folder…") { export() }.buttonStyle(.ink).disabled(!everything && from > to) }.padding(.top, 20)
+        }
+        .padding(24).frame(width: 440).background(FB.Ink.paper)
+    }
 
     private func export() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true
         panel.prompt = "Export here"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let store = model.store
-        exportDone = "Exporting…"
+        // Noon is always inside the day it names, whenever the day starts.
+        func noon(_ d: Date) -> Date { Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: d) ?? d }
+        let cal = model.dayCal, a = noon(from), b = noon(to), store = model.store, activities = activities
+        let start = everything ? .distantPast : cal.interval(containing: a).start, end = everything ? .distantFuture : cal.interval(containing: b).end
+        let days = everything ? nil : cal.dayKey(for: a)...cal.dayKey(for: b)
+        say("Exporting…")
+        dismiss()
         Task {
             do {
-                try await model.runJob { try AppModel.export(store, to: url, from: .distantPast, to: .distantFuture, includeActivities: true) }
-                exportDone = "Exported to \(url.lastPathComponent)."
-            } catch { exportDone = "Export failed: \(error.localizedDescription) Nothing is lost." }
+                try await model.runJob { try AppModel.export(store, to: url, from: start, to: end, days: days, includeActivities: activities) }
+                say("Exported to \(url.lastPathComponent).")
+            } catch { say("Export failed: \(error.localizedDescription) Nothing is lost.") }
         }
     }
 }

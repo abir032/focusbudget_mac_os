@@ -498,9 +498,10 @@ public final class Store: @unchecked Sendable {
 
     // MARK: Export (S11)
 
-    public func exportDailyCSV() -> String {
+    /// `days` are day keys, or nil for everything.
+    public func exportDailyCSV(days: ClosedRange<String>? = nil) -> String {
         var out = "day,productive_min,distracting_min,neutral_min,offline_min,budget_min,distracting_in_scope_min,focus_score,longest_focus_min,context_switches\n"
-        for s in allSummaries() {
+        for s in allSummaries() where days?.contains(s.dayKey) ?? true {
             out += "\(s.dayKey),\(Int(s.productive / 60)),\(Int(s.distracting / 60)),\(Int(s.neutral / 60)),\(Int(s.offline / 60)),\(s.budgetMin),\(Int(s.distractingInScope / 60)),\(s.focusScore.map(String.init) ?? ""),\(Int(s.longestFocus / 60)),\(s.contextSwitches)\n"
         }
         return out
@@ -515,9 +516,9 @@ public final class Store: @unchecked Sendable {
         return out
     }
 
-    public func exportJSON(from: Date, to: Date) -> Data {
+    public func exportJSON(from: Date, to: Date, days: ClosedRange<String>? = nil, includeActivities: Bool = true) -> Data {
         struct Export: Codable { var summaries: [DaySummary]; var activities: [TimeSlice] }
-        let e = Export(summaries: allSummaries(), activities: slices(from: from, to: to))
+        let e = Export(summaries: allSummaries().filter { days?.contains($0.dayKey) ?? true }, activities: includeActivities ? slices(from: from, to: to) : [])
         return (try? JSONEncoder.fb.encode(e)) ?? Data()
     }
 }

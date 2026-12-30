@@ -364,12 +364,12 @@ extension AppModel {
     func exportFolderCSV(to url: URL, from: Date, to: Date, includeActivities: Bool) throws {
         try Self.export(store, to: url, from: from, to: to, includeActivities: includeActivities)
     }
-    nonisolated static func export(_ store: Store, to url: URL, from: Date, to: Date, includeActivities: Bool) throws {
-        try store.exportDailyCSV().write(to: url.appendingPathComponent("daily-summaries.csv"), atomically: true, encoding: .utf8)
+    nonisolated static func export(_ store: Store, to url: URL, from: Date, to: Date, days: ClosedRange<String>? = nil, includeActivities: Bool) throws {
+        try store.exportDailyCSV(days: days).write(to: url.appendingPathComponent("daily-summaries.csv"), atomically: true, encoding: .utf8)
         if includeActivities {
             try store.exportActivitiesCSV(from: from, to: to).write(to: url.appendingPathComponent("activities.csv"), atomically: true, encoding: .utf8)
         }
-        try store.exportJSON(from: from, to: to).write(to: url.appendingPathComponent("focus-budget-export.json"))
+        try store.exportJSON(from: from, to: to, days: days, includeActivities: includeActivities).write(to: url.appendingPathComponent("focus-budget-export.json"))
     }
 
     // MARK: Pro gate (P2, P6)
