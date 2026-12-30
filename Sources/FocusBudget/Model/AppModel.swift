@@ -35,6 +35,7 @@ final class AppModel {
     @ObservationIgnored let hideKey = GlobalHotKey()
     @ObservationIgnored let answerKey = GlobalHotKey()
     @ObservationIgnored let blockKey = GlobalHotKey()
+    @ObservationIgnored let commandKey = GlobalHotKey()
     @ObservationIgnored var wasInWorkHours: Bool?
     @ObservationIgnored var crew: CrewPresenter?
     @ObservationIgnored var mood = MoodEngine()
@@ -249,12 +250,20 @@ final class AppModel {
         Binding(get: { self.settings[keyPath: keyPath] }, set: { v in self.update { $0[keyPath: keyPath] = v } })
     }
 
+    /// Someone may use the same letter for Productive Mode already. That one stays.
+    private func registerCommandKey() { settings.commandLetter == settings.hotkeyLetter ? commandKey.unregister() : commandKey.register(letter: settings.commandLetter) }
+
     private func settingsChanged(old: AppSettings, new: AppSettings) {
         applyTrackerConfig()
         if old.dayStartHour != new.dayStartHour { loadDay() }
         if old.launchAtLogin != new.launchAtLogin { LaunchAtLogin.set(new.launchAtLogin) }
         if old.displayMode != new.displayMode { applyDisplayMode() }
         if old.hotkeyLetter != new.hotkeyLetter { hotKey.register(letter: new.hotkeyLetter) }
+        if old.hotkeyLetter != new.hotkeyLetter || old.commandLetter != new.commandLetter { registerCommandKey() }
+        if new.onboardingDone, old.crewOn != new.crewOn || old.crewRange != new.crewRange {
+            crew?.refresh()
+            if new.crewOn, new.crewRange.staysOnScreen, !old.crewOn || !old.crewRange.staysOnScreen { crew?.greet() }
+        }
         if old.role != new.role { recompute() }
         if old.calendarEnabled != new.calendarEnabled || old.remindersEnabled != new.remindersEnabled
             || old.calendarIDs != new.calendarIDs || old.listIDs != new.listIDs
@@ -315,6 +324,8 @@ final class AppModel {
         hideKey.register(letter: "H")
         blockKey.action = { [weak self] in self?.crew?.openStartBlock() }
         blockKey.register(letter: "B")
+        commandKey.action = { [weak self] in self?.crew?.openCommands() }
+        registerCommandKey()
         if !demo {
             let beat = store.value(Date.self, for: "heartbeat", table: "meta")
             let clean = store.value(Bool.self, for: "cleanExit", table: "meta") ?? true

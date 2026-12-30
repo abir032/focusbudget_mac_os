@@ -13,6 +13,9 @@ protocol CrewPresenter: AnyObject {
     func refresh()
     func openBreak()
     func openStartBlock()
+    func openCommands()
+    /// Just switched on.
+    func greet()
     func closeBreak()
 }
 
@@ -170,6 +173,13 @@ extension AppModel {
     private var calendarMeeting: Bool { calendarWindows().meetings.contains { $0.interval.contains(now) } }
     /// A meeting in the calendar, or a Meeting or Call block. Another block means you are somewhere else.
     var inMeeting: Bool { activeBlock.map { ["meeting", "call"].contains($0.templateID) } ?? calendarMeeting }
+
+    /// What runs now and the seconds left, or the seconds so far when it has no end (CH17).
+    var runningNow: (name: String, seconds: Double)? {
+        if let b = activeBlock { return (b.name, b.plannedEnd.map { $0.timeIntervalSince(now) } ?? now.timeIntervalSince(b.start)) }
+        let calendar = calendarWindows()
+        return (calendar.meetings + calendar.blocks).first { $0.interval.contains(now) }.map { ($0.name, $0.interval.end.timeIntervalSince(now)) }
+    }
 
     /// Follows what you are doing: laptop while you focus, headphones in a meeting, away with a bag in a block, asleep after hours (CH7).
     var crewAlongside: CrewAct {

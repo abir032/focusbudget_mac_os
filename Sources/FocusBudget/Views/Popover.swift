@@ -37,6 +37,9 @@ struct PopoverView: View {
                 Button("\(model.newAppKeys.count) new \(model.newAppKeys.count == 1 ? "app" : "apps") to sort") { model.openAppsRequest = true; openDashboard() }
                     .buttonStyle(.quietLink).padding(.top, 10)
             }
+            if model.settings.crewOn, let back = model.crewHiddenUntil, back > model.now {
+                Button("Bring \(model.settings.crewLook.name) back") { model.hideCrewForAnHour() }.buttonStyle(.quietLink).padding(.top, 10).help("Hidden until \(FBFormat.hhmm(back))")
+            }
             Spacer(minLength: 10)
             actions
             Button("Open the dashboard") { openDashboard() }.buttonStyle(.inkLink).fontWeight(.medium).frame(maxWidth: .infinity).padding(.top, 12)

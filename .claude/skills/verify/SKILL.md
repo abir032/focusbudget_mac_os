@@ -13,3 +13,5 @@ description: Build and check Focus Budget before calling a change done. Use afte
 Steps 3 to 5 need step 2 first and can then run at the same time. Report any step that was skipped.
 
 `--demo --snapshot=<dir> --only=rests` checks that a movement in the activity corner plays twice, rests and plays again (about 30 seconds). `--only=shop,sheet` renders the shop's day strips and icons and the export and idle app sheets.
+
+`--demo --snapshot=<dir> --only=commands` types to the character on the real desktop, takes commands back and tucks it away (about 30 seconds). It takes the keyboard for a moment, so run it alone: beside other demos "takes the keyboard" can be false.

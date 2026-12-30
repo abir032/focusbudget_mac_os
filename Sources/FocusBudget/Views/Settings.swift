@@ -292,7 +292,13 @@ private struct GeneralTab: View {
             SettingsRow(title: "Productive Mode") {
                 HStack(spacing: 5) {
                     key("⌃"); key("⌥")
-                    Picker("Letter", selection: model.binding(\.hotkeyLetter)) { ForEach(GlobalHotKey.letters.filter { $0 != "B" && $0 != "H" }, id: \.self) { Text($0).tag($0) } }.labelsHidden().fixedSize()
+                    Picker("Letter", selection: model.binding(\.hotkeyLetter)) { ForEach(GlobalHotKey.letters.filter { !["B", "H", model.settings.commandLetter].contains($0) }, id: \.self) { Text($0).tag($0) } }.labelsHidden().fixedSize()
+                }
+            }
+            SettingsRow(title: "Talk to the character") {
+                HStack(spacing: 5) {
+                    key("⌃"); key("⌥")
+                    Picker("Letter", selection: model.binding(\.commandLetter)) { ForEach(GlobalHotKey.letters.filter { !["B", "H", model.settings.hotkeyLetter].contains($0) }, id: \.self) { Text($0).tag($0) } }.labelsHidden().fixedSize()
                 }
             }
             SettingsRow(title: "Start a block") { keys("B") }
@@ -422,7 +428,7 @@ private struct CrewTab: View {
         .sheet(isPresented: $making) { MakeCharacterView { making = false } }
         .sheet(isPresented: $pro) { ProSheet(feature: .playfulLayer) }
         SettingsGroup(title: "On the desktop") {
-            SwitchRow(title: "Keep \(s.crewLook.name) on screen", detail: "Always there, also when Productive Mode is off",
+            SwitchRow(title: "Keep \(s.crewLook.name) on screen", detail: "Click \(s.crewLook.name) or press ⌃⌥\(s.commandLetter) and say what to do",
                       on: Binding(get: { s.crewRange.staysOnScreen }, set: { on in model.update { $0.crewRange = on ? .perch : .errands } }))
             if s.crewRange.staysOnScreen {
                 SegmentRow(title: "When nothing is happening", detail: model.isPro ? nil : "Stroll is part of Pro", options: [(CrewRange.perch, "Stay put"), (.roam, "Stroll")], value: proOnly(\.crewRange) { $0 == .roam })

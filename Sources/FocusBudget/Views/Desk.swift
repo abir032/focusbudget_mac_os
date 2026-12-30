@@ -49,6 +49,10 @@ struct PaperTag: View {
     var pointsLeft: Bool
     /// Things to do when it has nothing to say itself.
     var choices: [(title: String, act: () -> Void)] = []
+    /// Of two choices the first is the main one.
+    private var asks: Bool { choices.count > 1 }
+    /// Said in advance, or the window is measured for a single line.
+    private var wraps: Bool { (message?.lines ?? [line ?? ""]).contains { ($0 as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium)]).width > 241 } }
     var answer: (CrewAnswer) -> Void = { _ in }
 
     var body: some View {
@@ -64,13 +68,18 @@ struct PaperTag: View {
                 .font(.system(size: 12, weight: .medium)).fixedSize().padding(.top, 9)
             }
             if !choices.isEmpty {
-                HStack(spacing: 13) { ForEach(choices.indices, id: \.self) { i in Button(choices[i].title) { choices[i].act() }.buttonStyle(.plain).underline().frame(height: 24).contentShape(Rectangle()) } }
-                    .font(.system(size: 12, weight: .medium)).fixedSize().padding(.top, 5)
+                HStack(spacing: 13) {
+                    ForEach(choices.indices, id: \.self) { i in
+                        if asks, i == 0 { Button(choices[i].title) { choices[i].act() }.buttonStyle(.ink(height: 26)) }
+                        else { Button(choices[i].title) { choices[i].act() }.buttonStyle(.plain).underline(!asks).frame(height: 24).contentShape(Rectangle()) }
+                    }
+                }
+                .font(.system(size: 12, weight: .medium)).fixedSize().padding(.top, asks ? 9 : 5)
             }
         }
         .font(.system(size: 13, weight: .medium)).foregroundStyle(FB.Ink.ink)
         .padding(.horizontal, 14).padding(.vertical, 11)
-        .frame(minWidth: message == nil ? 0 : 150, maxWidth: 270, alignment: .leading)
+        .frame(minWidth: message == nil ? 0 : 150, idealWidth: wraps ? 270 : nil, maxWidth: 270, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: FB.Radius.tag, style: .continuous).fill(FB.Ink.paperRaised))
         .overlay(alignment: pointsLeft ? .topLeading : .topTrailing) {
             Path { p in p.move(to: CGPoint(x: 8, y: 0)); p.addLine(to: CGPoint(x: 0, y: 8)); p.addLine(to: CGPoint(x: 8, y: 16)); p.closeSubpath() }
@@ -174,6 +183,14 @@ final class CrewController: NSObject, CrewPresenter {
     /// It only came by, and leaves when nobody plays with it any more.
     private var visiting = false
     private var nextStroll = Date.distantPast
+    private var commands: KeyPanel?
+    /// On screen, and not just fading away.
+    private var present: Bool { figure.map { $0.isVisible && !leaving.contains(ObjectIdentifier($0)) } ?? false }
+    private var leaving: Set<ObjectIdentifier> = []
+    private var clicksElsewhere: Any?
+    private var label: NSPanel?, labelOnLeft = false
+    /// Leaning in from the left (-1) or right (1) side of the screen.
+    private var tucked = 0 { didSet { crew?.tuck = tucked } }
 
     /// Demo runs keep off the desktop, except for `--only=play`.
     static var testing = false
@@ -207,8 +224,10 @@ final class CrewController: NSObject, CrewPresenter {
         return panel(h, size: h.fittingSize, level: level)
     }
     private func fade(_ p: NSPanel, in show: Bool) {
-        if show { p.alphaValue = 0; p.orderFrontRegardless() }
-        NSAnimationContext.runAnimationGroup({ $0.duration = 0.2; p.animator().alphaValue = show ? 1 : 0 }, completionHandler: { if !show { p.orderOut(nil) } })
+        // Brought back while it was still fading: the end of that fade must not hide it.
+        let id = ObjectIdentifier(p)
+        if show { leaving.remove(id); p.alphaValue = 0; p.orderFrontRegardless() } else { leaving.insert(id) }
+        NSAnimationContext.runAnimationGroup({ $0.duration = 0.2; p.animator().alphaValue = show ? 1 : 0 }, completionHandler: { [weak self] in MainActor.assumeIsolated { if !show, self?.leaving.remove(id) != nil { p.orderOut(nil) } } })
     }
 
     private func dress() {
@@ -233,14 +252,14 @@ final class CrewController: NSObject, CrewPresenter {
         }
         dress()
         guard let f = figure else { return }
-        makeRoom(false); crew?.seated = false; crew?.held = false; crew?.airborne = false
+        makeRoom(false); tucked = 0; crew?.seated = false; crew?.held = false; crew?.airborne = false
         f.setFrameOrigin(p)
-        if !f.isVisible || f.alphaValue < 1 { fade(f, in: true) }
+        if !present || f.alphaValue < 1 { fade(f, in: true) }
         crew?.wake()
     }
     private func sendAway() {
-        perchedOn = nil; visiting = false
-        guard let f = figure, f.isVisible else { return }
+        perchedOn = nil; visiting = false; tucked = 0; hideLabel()
+        guard let f = figure, present else { return }
         fade(f, in: false)
     }
 
@@ -408,6 +427,7 @@ final class CrewController: NSObject, CrewPresenter {
     /// Edge and percentage of where it is now.
     private func perch() -> CrewPerch? {
         let x = at.x + size / 2
+        if tucked != 0 { return CrewPerch(onWindow: false, share: tucked < 0 ? 0 : 1, display: screen.name, tuck: tucked) }
         if let on = perchedOn { return DeskSurfaces.windows().first { $0.id == on.id }.map { CrewPerch(onWindow: true, share: on.dx / $0.frame.width, display: screen.name) } }
         let v = screen.visibleFrame
         return CrewPerch(onWindow: false, share: (x - v.minX) / v.width, display: screen.name)
@@ -416,7 +436,9 @@ final class CrewController: NSObject, CrewPresenter {
     // MARK: Messages
 
     func say(_ m: CrewMessage) {
-        chat?.cancel(); hideTag(); errand?.cancel()
+        // Someone is typing to it: the reminder must not close the field.
+        if commands != nil { showCard(m); model.crewFinished(m, .cancelled); return }
+        chat?.cancel(); hideTag(); closeCommands(); errand?.cancel()
         carrying = false; crew?.held = false; crew?.airborne = false; makeRoom(false)
         setSeated(false)
         showing = m; visiting = false; toldBefore = false
@@ -425,14 +447,14 @@ final class CrewController: NSObject, CrewPresenter {
 
     private func run(_ m: CrewMessage) async {
         if stays {
-            if figure?.isVisible != true { takePlace() } else if !onSurface { await fall() }
+            if !present { takePlace() } else if !onSurface { await fall() }
             guard !Task.isCancelled, !carrying else { return }
             announce(m.text)
             await tell(m)
             return
         }
         let s = spot(), v = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
-        if figure?.isVisible == true, abs(figure!.frame.minY - s.point.y) < 2 { await walk(to: s.point.x) }
+        if present, abs(figure!.frame.minY - s.point.y) < 2 { await walk(to: s.point.x) }
         else {
             // It comes in along the edge from the nearer side, never from further than an eight-second walk.
             let right = s.point.x > v.midX, start = reduceMotion ? s.point.x : s.point.x + (right ? 1 : -1) * min(size * 2.5, right ? v.maxX - s.point.x : s.point.x - v.minX)
@@ -521,14 +543,14 @@ final class CrewController: NSObject, CrewPresenter {
     private func showTag(message: CrewMessage?, line: String?, choices: [(title: String, act: () -> Void)] = []) {
         hideTag()
         settle()
-        guard figure != nil else { return }
-        let r = NSRect(origin: at, size: NSSize(width: size, height: size)), v = screen.visibleFrame, leftSide = r.maxX + 280 > v.maxX
+        let r = body, v = screen.visibleFrame, leftSide = r.maxX + 280 > v.maxX, into = size * (tucked != 0 ? 0 : 0.18)
         let p = host(PaperTag(message: message, line: line, pointsLeft: !leftSide, choices: choices) { [weak self] a in if let m = message { self?.model.answer(m, a) } })
         let y = min(v.maxY - p.frame.height, r.maxY - size * 0.02 - p.frame.height + 6)
-        p.setFrameOrigin(NSPoint(x: leftSide ? r.minX + size * 0.18 - p.frame.width : r.maxX - size * 0.18, y: y))
+        p.setFrameOrigin(NSPoint(x: leftSide ? r.minX + into - p.frame.width : r.maxX - into, y: y))
         tag = p
         tagFrom = NSPoint(x: p.frame.minX - r.minX, y: p.frame.minY - r.minY)
         fade(p, in: true)
+        placeLabel()
     }
     /// Its words go along while it is carried.
     private func followTag() { if let t = tag { t.setFrameOrigin(NSPoint(x: at.x + tagFrom.x, y: at.y + tagFrom.y)) } }
@@ -543,7 +565,8 @@ final class CrewController: NSObject, CrewPresenter {
     private func takePlace() {
         let saved = model.store.value(CrewPerch.self, for: "crewPerch", table: "meta") ?? CrewPerch(onWindow: false, share: 0.86)
         let screen = NSScreen.screens.first { $0.name == saved.display } ?? NSScreen.screens[0], v = screen.visibleFrame
-        if saved.onWindow, let w = DeskSurfaces.front, w.frame.maxY + size < v.maxY, v.intersects(w.frame) {
+        if let side = saved.tuck, side != 0 { bringFigure(at: tuckedAt(side, screen)); perchedOn = nil; tucked = side }
+        else if saved.onWindow, let w = DeskSurfaces.front, w.frame.maxY + size < v.maxY, v.intersects(w.frame) {
             bringFigure(at: origin(x: w.frame.minX + w.frame.width * saved.share, y: w.frame.maxY)); perchedOn = (w.id, w.frame.width * saved.share)
         } else { bringFigure(at: origin(x: v.minX + v.width * (saved.onWindow ? 0.86 : saved.share), y: v.minY)); perchedOn = nil }
         nextStroll = Date().addingTimeInterval(120)
@@ -560,7 +583,7 @@ final class CrewController: NSObject, CrewPresenter {
     private func vanish(_ why: PresenceFacts) {
         let m = showing
         showing = nil
-        errand?.cancel(); chat?.cancel(); hideTag(); model.answerKey.unregister(); sendAway()
+        errand?.cancel(); chat?.cancel(); hideTag(); closeCommands(); model.answerKey.unregister(); sendAway()
         guard let m else { return }
         model.crewFinished(m, .cancelled)
         if m.kind.needsAnswer, !why.presenting { showCard(m) }
@@ -569,6 +592,7 @@ final class CrewController: NSObject, CrewPresenter {
     /// Called every second. Keeps to its window, and leaves when it must not be seen.
     func refresh() {
         model.passMood()
+        defer { placeLabel() }
         guard !carrying else { return }
         let s = model.settings, facts = model.presenceFacts, seen = PresencePolicy.mayBeSeen(facts) || Self.testing && s.crewOn && s.crewRange != .off
         if showing != nil {
@@ -577,21 +601,21 @@ final class CrewController: NSObject, CrewPresenter {
         }
         guard seen, stays, s.onboardingDone, !model.demo || Self.testing else {
             if visiting, seen { return }
-            if figure?.isVisible == true { vanish(facts) }
+            if present { vanish(facts) }
             return
         }
-        if figure?.isVisible != true || figure?.screen == nil { takePlace() }
+        if !present || figure?.screen == nil { takePlace() }
         dress()
-        guard tag == nil, !roomy, errand == nil || errand?.isCancelled == true || crew?.act != .gesture(.walk), let f = figure else { return }
+        guard tag == nil, commands == nil, !roomy, errand == nil || errand?.isCancelled == true || crew?.act != .gesture(.walk), let f = figure else { return }
         settle()
+        if tucked != 0 { f.setFrameOrigin(tuckedAt(tucked, screen)) }
         // Its window closed, or the Dock or the display changed: it lands on whatever is below.
         if !keepToWindow() || perchedOn == nil && !onSurface { perchedOn = nil; errand = Task { [weak self] in await self?.fall() }; return }
-        // Beside a running block it only rests. The time stands next to it.
-        crew?.act = model.jobAct ?? (model.activeBlock != nil && !model.inMeeting ? .gesture(.stand) : model.crewAlongside)
+        crew?.act = resting
         sitOrStand()
         if let line = model.jobLine { showTag(message: nil, line: line); Task { [weak self] in try? await Task.sleep(for: .seconds(2.4)); self?.hideTag() } }
         let calm = model.activeBlock == nil && !Power.saving && !reduceMotion && model.crewFacts().secondsSinceInput > 2
-        if s.crewRange == .roam, model.isPro, !s.productiveMode, calm, Date() > nextStroll {
+        if s.crewRange == .roam, tucked == 0, model.isPro, !s.productiveMode, calm, Date() > nextStroll {
             nextStroll = Date().addingTimeInterval(.random(in: 180...420))
             let edge = perchedOn.flatMap { on in DeskSurfaces.windows().first { $0.id == on.id }?.frame } ?? screen.visibleFrame
             guard edge.width > size * 2 else { return }
@@ -603,6 +627,120 @@ final class CrewController: NSObject, CrewPresenter {
             }
         }
     }
+
+    // MARK: Commands (CH15 to CH17)
+
+    /// The figure, or the spot where it would stand when it is not on screen.
+    private var body: NSRect {
+        if present { return NSRect(origin: at, size: NSSize(width: size, height: size)) }
+        let v = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        return NSRect(x: v.maxX - size - 24, y: v.minY, width: size, height: size)
+    }
+
+    func openCommands() {
+        if commands != nil { closeCommands(); quiet(); return }
+        guard !carrying, !roomy else { return }
+        // A reminder that still needs an answer goes on as a card.
+        if let m = showing {
+            showing = nil; model.answerKey.unregister(); model.crewFinished(m, .cancelled)
+            if m.kind.needsAnswer { showCard(m) }
+        }
+        errand?.cancel(); chat?.cancel(); hideTag(); settle()
+        if !present, !model.demo || Self.testing, model.settings.onboardingDone, PresencePolicy.mayBeSeen(model.presenceFacts) {
+            if stays { takePlace() } else { let s = spot(); bringFigure(at: s.point); perchedOn = s.on }
+        }
+        if !stays, present { visiting = true }
+        crew?.act = .feeling(.curious); sitOrStand()
+
+        let state = CommandState(model: model)
+        let v = NSHostingView(rootView: CommandField(state: state) { [weak self] in self?.carryOut($0) }.environment(model).themed(model))
+        v.frame = NSRect(origin: .zero, size: CommandField.size)
+        let p = KeyPanel(contentRect: v.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        p.contentView = v
+        p.isFloatingPanel = true; p.level = .statusBar; p.hidesOnDeactivate = false; p.isReleasedWhenClosed = false
+        p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = false
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        p.setFrameOrigin(fieldPlace())
+        p.onKey = { [weak self] code in
+            switch code {
+            case 53: self?.closeCommands(); self?.quiet()
+            case 125: state.move(1)
+            case 126: state.move(-1)
+            case 36, 76: if let r = state.row { self?.carryOut(r) }
+            default: return false
+            }
+            return true
+        }
+        commands = p
+        p.alphaValue = 0; p.makeKeyAndOrderFront(nil)
+        NSAnimationContext.runAnimationGroup { $0.duration = reduceMotion ? 0 : 0.14; p.animator().alphaValue = 1 }
+        NotificationCenter.default.addObserver(self, selector: #selector(fieldLeft), name: NSWindow.didResignKeyNotification, object: p)
+        clicksElsewhere = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in MainActor.assumeIsolated { self?.fieldLeft() } }
+    }
+    /// Above the head with its right edge near the character, or beside it when there is no room above.
+    private func fieldPlace() -> NSPoint {
+        let r = body, v = screen.visibleFrame, s = CommandField.size, m = CommandField.margin
+        var x = r.midX + 46 - s.width + m, y = r.maxY + 14 - m
+        if y + s.height > v.maxY + m {
+            y = v.maxY - s.height
+            x = r.minX - s.width > v.minX ? r.minX + size * 0.2 - s.width : r.maxX - size * 0.2
+        }
+        return NSPoint(x: min(v.maxX - s.width, max(v.minX, x)), y: max(v.minY, y))
+    }
+    @objc private func fieldLeft() { guard commands != nil else { return }; closeCommands(); quiet() }
+    private func closeCommands() {
+        guard let p = commands else { return }
+        commands = nil
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: p)
+        if let c = clicksElsewhere { NSEvent.removeMonitor(c); clicksElsewhere = nil }
+        // Gone at once: the keyboard goes back to the app in front.
+        p.orderOut(nil)
+    }
+    private func carryOut(_ r: CommandRow) {
+        closeCommands()
+        reply(model.carryOut(r.command))
+    }
+
+    /// One line, and what can be done about it. Answers do not count towards the limits on reminders.
+    private func reply(_ a: CommandAnswer) {
+        guard showing == nil, !carrying else { a.after?(); return }
+        chat?.cancel(); errand?.cancel(); settle()
+        crew?.act = .feeling(a.feeling); sitOrStand()
+        showTag(message: nil, line: a.text, choices: a.buttons.map { b in
+            (b.title, { [weak self] in
+                guard let self else { return }
+                self.chat?.cancel()
+                if let next = b.act() { self.reply(next) } else { self.quiet() }
+            })
+        })
+        announce(a.buttons.isEmpty ? a.text : "\(a.text) \(a.buttons.map(\.title).joined(separator: ", "))")
+        chat = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(a.seconds))
+            guard let self, !Task.isCancelled else { return }
+            self.quiet(); a.after?()
+        }
+    }
+    func greet() {
+        guard present, commands == nil else { return }
+        reply(CommandAnswer(text: "I’m here if you need me.", seconds: 3))
+    }
+
+    /// The time stands beside the feet, on the side of the words, and makes way for them.
+    private func placeLabel() {
+        guard stays, !carrying, !roomy, crew?.gliding != true, let f = figure, f.isVisible, f.alphaValue > 0, model.runningNow != nil else { hideLabel(); return }
+        let r = body, s = TimeLabel.size, v = screen.visibleFrame, left = r.maxX + s.width > v.maxX, gap = size * (tucked != 0 ? 0.42 : 0.24)
+        let to = NSRect(x: left ? r.midX - gap - s.width : r.midX + gap, y: r.minY + sole + 8, width: s.width, height: s.height)
+        if let t = tag, t.frame.insetBy(dx: 0, dy: 6).intersects(to) { hideLabel(); return }
+        if label == nil || labelOnLeft != left {
+            hideLabel()
+            let p = host(TimeLabel(onLeft: left)); p.ignoresMouseEvents = true
+            label = p; labelOnLeft = left
+        }
+        label?.collectionBehavior = spaces
+        label?.setFrameOrigin(to.origin)
+        label?.orderFrontRegardless()
+    }
+    private func hideLabel() { label?.orderOut(nil); label = nil }
 
     // MARK: Being touched (spec 5.12)
 
@@ -624,8 +762,10 @@ final class CrewController: NSObject, CrewPresenter {
     private func quiet() {
         hideTag()
         if visiting { errand?.cancel(); errand = Task { [weak self] in await self?.leave() }; return }
-        crew?.act = model.crewAlongside; sitOrStand()
+        crew?.act = resting; sitOrStand(); placeLabel()
     }
+    /// Beside a running block, or tucked away, it only rests.
+    private var resting: CrewAct { model.jobAct ?? (tucked != 0 || stays && model.activeBlock != nil && !model.inMeeting ? .gesture(.stand) : model.crewAlongside) }
     /// With a reminder in its hands it shows what it feels for a moment, and the words stay as they are.
     private func feel(_ a: PlayAnswer, during m: CrewMessage) {
         chat?.cancel()
@@ -637,7 +777,7 @@ final class CrewController: NSObject, CrewPresenter {
         }
     }
 
-    /// A click brings its answer and the three things people want most (CH6).
+    /// A click opens the command field, and closes it again (CH6). Too many clicks and it says so.
     fileprivate func poked() {
         guard !roomy else { return }
         // On its way in: it stops and says it here.
@@ -645,12 +785,10 @@ final class CrewController: NSObject, CrewPresenter {
         model.passMood()
         let a = model.mood.poked(at: CACurrentMediaTime())
         if let m = showing { feel(a, during: m); return }
+        if a.line == .yes || a.line == .again { openCommands(); return }
+        closeCommands()
         if visiting { errand?.cancel(); settle() }
-        func then(_ act: @escaping () -> Void) -> () -> Void { { [weak self] in self?.chat?.cancel(); self?.quiet(); act() } }
-        react([a], choices: a.line != .yes ? [] : [
-            ("Start block", then { [weak self] in self?.openStartBlock() }),
-            model.isPaused ? ("Resume", then { [weak self] in self?.model.resume() }) : ("Pause", then { [weak self] in self?.model.pause(minutes: 30) }),
-            ("Open", then { NotificationCenter.default.post(name: .fbOpenDashboard, object: nil) })])
+        react([a])
     }
     fileprivate func stroked(_ dx: CGFloat) {
         guard !roomy, showing == nil || tag != nil else { return }
@@ -664,12 +802,13 @@ final class CrewController: NSObject, CrewPresenter {
     }
     fileprivate func lifted() -> Bool {
         // At any moment, also while it walks in or tells something (spec 5.10). Its words go along.
-        guard figure?.isVisible == true else { return false }
+        guard present else { return false }
         if !stays { visiting = true }
         carrying = true; carriedSince = CACurrentMediaTime(); saidCarry = false
         toldBefore = showing != nil && tag != nil
-        errand?.cancel(); chat?.cancel(); if !toldBefore { hideTag() }; settle(); setSeated(false)
-        crew?.airborne = false
+        closeCommands()
+        errand?.cancel(); chat?.cancel(); if !toldBefore { hideTag() }; settle(); setSeated(false); hideLabel()
+        crew?.airborne = false; tucked = 0
         makeRoom(true)
         crew?.act = .gesture(.hang); crew?.held = true
         return true
@@ -692,6 +831,7 @@ final class CrewController: NSObject, CrewPresenter {
     }
 
     private func land(_ v: CGVector) async {
+        if stays, let side = outerSide { tuck(side); return }
         let list = DeskSurfaces.windows(), feet = NSPoint(x: at.x + size / 2, y: at.y + sole)
         // On the app's own numbers: it says so and hops to the edge above them.
         if let w = list.first(where: { $0.frame.contains(feet) }), w.pid == ProcessInfo.processInfo.processIdentifier, feet.y < w.frame.maxY - 26, !model.mood.dizzy {
@@ -714,10 +854,28 @@ final class CrewController: NSObject, CrewPresenter {
     }
     private func keepPerch() { if let p = perch() { try? model.store.setValue(p, for: "crewPerch", table: "meta") } }
 
+    // MARK: Tucked away (CH18)
+
+    private func tuckedAt(_ side: Int, _ s: NSScreen) -> NSPoint { origin(x: (side < 0 ? s.frame.minX : s.frame.maxX) - CGFloat(side) * size * 0.05, y: s.visibleFrame.minY) }
+    /// Let go at the left or right side, where no other display goes on.
+    private var outerSide: Int? {
+        let x = at.x + size / 2, f = screen.frame, side = x < f.midX ? -1 : 1, edge = side < 0 ? f.minX : f.maxX
+        guard abs(x - edge) < size * 0.35 || side < 0 && x < edge || side > 0 && x > edge else { return nil }
+        let beyond = NSPoint(x: edge + CGFloat(side) * 10, y: f.midY)
+        return NSScreen.screens.contains { $0.frame.contains(beyond) } ? nil : side
+    }
+    private func tuck(_ side: Int) {
+        let to = tuckedAt(side, screen)
+        crew?.airborne = false; makeRoom(false); perchedOn = nil
+        put(to); tucked = side
+        crew?.squashOnce(); keepPerch()
+        react([PlayAnswer(.calm, .tucked, 2.2)])
+    }
+
     /// Without dragging: hops to the next surface, left to right.
     @objc private func nextPlace() {
         guard showing == nil, !carrying, !roomy else { return }
-        chat?.cancel(); hideTag(); settle()
+        chat?.cancel(); hideTag(); settle(); tucked = 0
         let v = screen.visibleFrame, list = DeskSurfaces.windows()
         var places: [(x: CGFloat, y: CGFloat, on: (id: CGWindowID, dx: CGFloat)?)] = [(v.minX + v.width * 0.86, v.minY, nil)]
         for w in list where w.frame.maxY + size < v.maxY && w.frame.midX > v.minX && w.frame.midX < v.maxX {
@@ -743,6 +901,7 @@ final class CrewController: NSObject, CrewPresenter {
             m.addItem(withTitle: t, action: nil, keyEquivalent: "").submenu = sub
         }
         add("Move to the next place", #selector(nextPlace))
+        if stays, tucked == 0 { add("Tuck away at the side", #selector(tuckAway)) }
         add("Stretch for two minutes", #selector(stretch))
         m.addItem(.separator())
         choices("On the desktop", ranges.map { ($0.label, $0 == model.settings.crewRange) }, #selector(pickRange))
@@ -754,6 +913,11 @@ final class CrewController: NSObject, CrewPresenter {
     private var ranges: [CrewRange] { CrewRange.allCases.filter { $0 != .roam || model.isPro } }
     @objc private func pickRange(_ i: NSMenuItem) { let r = ranges[i.tag]; model.update { $0.crewRange = r }; refresh() }
     @objc private func pickSize(_ i: NSMenuItem) { let n = Self.sizes[i.tag].0; setSeated(false); model.update { $0.crewSize = n }; refresh() }
+    @objc private func tuckAway() {
+        guard showing == nil, !carrying, !roomy else { return }
+        errand?.cancel(); settle(); setSeated(false)
+        tuck(at.x + size / 2 < screen.frame.midX ? -1 : 1)
+    }
     @objc private func stretch() { model.startActivity(.stretch) }
     @objc private func hideHour() { model.hideCrewForAnHour() }
 

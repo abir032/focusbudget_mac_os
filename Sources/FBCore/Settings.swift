@@ -201,6 +201,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var crewRange: CrewRange = .errands
     public var crewSize = 96
     public var crewOverFullScreen = false
+    public var commandLetter = "C"                           // with Control and Option (spec CH15)
     public var temperament: Temperament = .calm
     public var crewTopics: [CrewTopic] = CrewTopic.allCases
     public var crewSounds = false

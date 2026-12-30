@@ -166,6 +166,65 @@ enum Snapshotter {
         board.orderOut(nil)
     }
 
+    /// `--only=commands`: types to the character on the desktop, takes commands back, and tucks it away. About 30 seconds.
+    private static func commands(_ model: AppModel, _ dir: String) async {
+        CrewController.testing = true
+        var n = 0
+        let front = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none" }, before = front()
+        func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+        /// Every panel of this app near the character, as they lie on the screen.
+        func photo(_ name: String) {
+            let panels = NSApp.windows.filter { $0 is NSPanel && $0.isVisible && $0.alphaValue > 0.5 }
+            guard let c = panels.first(where: { $0.contentView is CrewNSView })?.frame ?? panels.first?.frame else { print("commands \(name): nothing on screen"); return }
+            let area = NSRect(x: c.midX - 380, y: c.minY - 20, width: 760, height: 420)
+            guard let g = CGContext(data: nil, width: 1520, height: 840, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue) else { return }
+            g.setFillColor(gray: 0.75, alpha: 1); g.fill(CGRect(x: 0, y: 0, width: 1520, height: 840)); g.scaleBy(x: 2, y: 2)
+            // The edge of the display
+            if let s = NSScreen.main?.frame { g.setFillColor(gray: 0.4, alpha: 1); g.fill(CGRect(x: s.maxX - area.minX, y: 0, width: 760, height: 420)); g.fill(CGRect(x: s.minX - area.minX - 760, y: 0, width: 760, height: 420)) }
+            for p in panels {
+                guard let v = p.contentView else { continue }
+                g.saveGState(); g.translateBy(x: p.frame.minX - area.minX, y: p.frame.minY - area.minY)
+                if v is CrewNSView { v.displayIfNeeded(); g.translateBy(x: 0, y: v.bounds.height); g.scaleBy(x: 1, y: -1); v.layer?.render(in: g) }
+                else if let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) { v.cacheDisplay(in: v.bounds, to: rep); if let i = rep.cgImage { g.draw(i, in: v.bounds) } }
+                g.restoreGState()
+            }
+            n += 1
+            if let i = g.makeImage() { try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: String(format: "%@/commands-%02d-%@.png", dir, n, name))) }
+        }
+        var field: KeyPanel? { NSApp.windows.compactMap { $0 as? KeyPanel }.first { $0.isVisible } }
+        func key(_ code: UInt16, _ s: String = "") {
+            guard let p = field, let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: p.windowNumber, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: code) else { return }
+            p.sendEvent(e)
+        }
+        func type(_ s: String) { for c in s { key(0, String(c)) } }
+        func ask(_ s: String, _ name: String) async {
+            if field == nil { model.crew?.openCommands(); await wait(0.35) }
+            type(s); await wait(0.2); photo(name + "-typed"); key(36, "\r"); await wait(0.35); photo(name)
+        }
+
+        model.update { $0.crewOn = true; $0.crewRange = .perch; $0.crewSize = 128; $0.onboardingDone = true }
+        await wait(0.6); photo("switched-on")
+        model.crew?.openCommands(); await wait(0.35); photo("field")
+        print("takes the keyboard: \(field?.isKeyWindow == true), typing goes to a text field: \(field?.firstResponder is NSTextView), app in front unchanged: \(front() == before)")
+        photo("first-row"); key(125); key(125); await wait(0.1); photo("third-row")
+        key(53); await wait(0.2); print("closed by Esc: \(field == nil)")
+        await ask("gym for 2 hours", "gym")
+        print("block: \(model.activeBlock?.name ?? "none") \(model.activeBlock?.plannedMin ?? 0)")
+        await wait(6.2); model.crew?.refresh(); await wait(0.2); photo("time")
+        await ask("asdf", "unknown"); print("still open after nonsense: \(field != nil)"); key(53); await wait(0.1)
+        await ask("10 more minutes", "more"); print("budget before the answer: \(model.budgetMinToday)")
+        await ask("add call the bank", "task"); print("list: \(model.focusList.count)")
+        // Tucked away on both sides
+        guard let d = NSApp.windows.compactMap({ $0.contentView as? TouchCrewView }).first(where: { $0.window?.isVisible == true }), let s = NSScreen.main?.frame else { print("commands: no character"); return }
+        for (name, x) in [("right", s.maxX - 4), ("left", s.minX + 4)] {
+            guard d.lifted() else { print("could not be lifted"); continue }
+            d.carried(to: NSPoint(x: x, y: s.minY + 240), dx: 0); await wait(0.2); d.dropped(.zero); await wait(0.8); photo("tucked-" + name)
+        }
+        await ask("how much is left", "tucked-answer")
+        model.crew?.hideAll(); model.update { $0.crewRange = .off }; await wait(1)
+        print("gone after switching off: \(d.window?.isVisible != true), app in front unchanged: \(front() == before)")
+    }
+
     /// `--only=desk`: one errand on the real desktop, about ten seconds. Saves each panel and prints where it stood.
     private static func desk(_ model: AppModel, _ dir: String) async {
         let m = CrewLines.drift(minutes: 11, app: "Xcode", tone: .neutral, now: model.now)
@@ -306,6 +365,7 @@ enum Snapshotter {
         }
         if filter?.contains("rests") == true { await rests(model) }
         if filter?.contains("cost") == true { await cost(model) }
+        if filter?.contains("commands") == true { await commands(model, dir) }
         if filter?.contains("play") == true { await play(model, dir) }
         if filter?.contains("desk") == true { await desk(model, dir) }
     }

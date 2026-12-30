@@ -191,6 +191,12 @@ public enum FBFormat {
         return [hourPart, minPart].filter { !$0.isEmpty }.joined(separator: " ")
     }
 
+    /// `1:47:12`, or `9:05` under an hour.
+    public static func countdown(_ seconds: TimeInterval) -> String {
+        let s = max(0, Int(seconds.rounded())), rest = String(format: "%02d", s % 60)
+        return s < 3600 ? "\(s / 60):\(rest)" : "\(s / 3600):\(String(format: "%02d", s % 3600 / 60)):\(rest)"
+    }
+
     public static func clock(_ date: Date, calendar: Calendar = .current) -> String {
         let f = DateFormatter()
         f.calendar = calendar

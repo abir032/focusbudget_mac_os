@@ -76,6 +76,8 @@ class CrewNSView: NSView {
     var airborne = false { didSet { if airborne != oldValue { wake() } } }
     /// On an edge with its legs over it.
     var seated = false { didSet { if seated != oldValue { wake() } } }
+    /// Leaning in from the left (-1) or right (1) side of the screen.
+    var tuck = 0 { didSet { if tuck != oldValue { wake() } } }
     /// Where the figure stands in this view, when that is not all of it.
     var place: CGRect? { didSet { if place != oldValue { show() } } }
     /// Nothing of it shows below this height.
@@ -127,7 +129,7 @@ class CrewNSView: NSView {
         } else if airborne {
             for (j, v) in [(Joint.ls, 128.0), (.le, 24), (.rs, -128), (.re, -24), (.lh, 16), (.rh, -16), (.lk, -24), (.rk, 24)] { p[j] = v }
             p.leftHand = .open; p.rightHand = .open
-        } else if seated { p.sit() }
+        } else if seated { p.sit() } else if tuck != 0 { p[.lean] -= Double(tuck) * 15; p[.head] += Double(tuck) * 7 }
     }
     /// The scene around it, if there is one.
     weak var stage: StageLink?

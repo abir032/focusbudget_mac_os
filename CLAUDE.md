@@ -23,6 +23,7 @@ A macOS 26 menu-bar app (Swift package, SwiftUI and AppKit, no third-party code)
 - Categories are told apart by fill (`fillCategory` in `Marks.swift`), never by hue. The live colour marks one live or chosen thing per view and never means good or bad.
 - The character reacts to how it is treated and to what the app does, never to how much was worked. Its words are fixed in `CrewLines` and `CrewVoice`.
 - Being on screen (`PresencePolicy`) and speaking (`CrewDirector`) are two decisions. Limits on reminders never hide the character.
+- Typed commands: text becomes a `Command` in `CommandParser`, and only `AppModel.carryOut` runs it and returns the undo. The typed text is never stored or logged; tasks typed this way live in memory (`ownTasks`).
 - Every reminder goes through `AppModel.send` and `CrewDirector`, so it arrives exactly once: in person, as a card or as a notification.
 - Only counts of messages are stored, for 14 days. Window frames are read to find a place to stand, never window titles.
 - `--demo` must never open the real database.

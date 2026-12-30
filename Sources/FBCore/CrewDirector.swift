@@ -262,11 +262,12 @@ public struct CrewDirector: Sendable {
 
 /// What it says when it is touched (spec 5.12). Never about how the time was spent.
 public enum CrewVoice {
-    public enum Moment: String, Sendable { case hello, yes, again, cross, ignore, pet, forgiven, carry, dizzy, shake, chart, bin, window, home, floor, water, wait, sorry, hard, exported }
+    public enum Moment: String, Sendable { case hello, yes, again, cross, ignore, pet, forgiven, carry, dizzy, shake, chart, bin, window, home, floor, water, wait, sorry, hard, exported, tucked }
     public static func line(_ m: Moment, _ who: CrewMember) -> String {
         func p(_ mina: String, _ arif: String, _ noor: String, _ jo: String) -> String { switch who { case .mina: mina; case .arif: arif; case .noor: noor; case .jo: jo } }
         return switch m {
         case .hello: p("Hello.", "You called.", "Hi! There you are.", "Right. I’m here.")
+        case .tucked: p("I’ll wait here.", "Good spot. I’ll wait.", "I’ll be right here!", "I’m around the corner.")
         case .yes: p("Yes?", "Mm?", "Hi! Yes?", "What’s up?")
         case .again: p("Still here.", "Still me.", "Still listening!", "Yep. Still here.")
         case .cross: p("I felt the first one.", "Three clicks. Noted.", "Okay, that’s plenty.", "Easy with the clicking.")

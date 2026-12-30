@@ -45,6 +45,12 @@ Newest first. Version numbers follow the design package.
 - You can click, stroke and carry the character while it brings a reminder, also on its way in. The reminder still arrives, in the same words.
 - Fixed: a blue focus box around the character when the menu bar window opened. It shows only when you use the keyboard.
 - Settings, Crew: "Keep Mina on screen". The character is then always there: with Productive Mode off, while paused, in a meeting and while a block runs. It speaks from where it stands. On a low battery it stays but does not move. It leaves for presentations, and for full-screen apps unless you allow those.
+- Click the character or press ⌃⌥C and type what you want: "gym for 2 hours", "focus 25", "pause", "how much is left", "what's next", "add call the bank", "hide" or "open week". Each row says what will happen before you press Return. Your own block names work too. What you type is never stored.
+- Changes made this way can be undone for six seconds. "10 more minutes" asks first and counts for today only.
+- While a block or meeting runs, the time left stands beside the character.
+- Drag the character to the left or right edge of the screen to tuck it away. It still takes commands.
+- The menu bar window can bring a hidden character back before the hour is over.
+- Fixed: a character that was called while it was fading away could disappear again.
 - Settings, General: save one of four matching wallpapers. The app never changes the wallpaper itself.
 - You can play with the character inside the app too: click it, stroke its hair, pick it up, shake it and drop it. Beside the pier it falls into the water and climbs out again.
 - Carried, it swings from its hand. Let go, it flies on a little, falls with its arms up and bends its knees once.

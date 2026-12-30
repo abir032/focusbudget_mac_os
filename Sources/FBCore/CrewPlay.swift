@@ -64,6 +64,8 @@ public struct CrewPerch: Codable, Equatable, Sendable {
     public var share: Double
     /// The display it was put on. Missing or gone means the main one.
     public var display: String?
-    public init(onWindow: Bool, share: Double, display: String? = nil) { self.onWindow = onWindow; self.share = max(0, min(1, share)); self.display = display }
-    public func near(_ o: CrewPerch) -> Bool { onWindow == o.onWindow && (display == nil || o.display == nil || display == o.display) && abs(share - o.share) < CrewPlay.homeWidth }
+    /// Leaning in from the left (-1) or right (1) side of the display (CH18).
+    public var tuck: Int?
+    public init(onWindow: Bool, share: Double, display: String? = nil, tuck: Int? = nil) { self.tuck = tuck; self.onWindow = onWindow; self.share = max(0, min(1, share)); self.display = display }
+    public func near(_ o: CrewPerch) -> Bool { onWindow == o.onWindow && tuck == nil && o.tuck == nil && (display == nil || o.display == nil || display == o.display) && abs(share - o.share) < CrewPlay.homeWidth }
 }
