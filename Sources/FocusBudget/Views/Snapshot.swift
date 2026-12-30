@@ -201,8 +201,8 @@ enum Snapshotter {
         shot("start-block", 380, 520, StartBlockView {})
         shot("away", 560, 304, AwayPanel(prompt: AwayPrompt(start: model.now.addingTimeInterval(-3900), end: model.now)))
         let now = model.now
-        let messages = [CrewLines.drift(minutes: 11, app: "Xcode", tone: .neutral, now: now), CrewLines.usedUp(budget: 60, task: "Draft Q4 proposal", extensions: 2, temperament: .calm, now: now), CrewLines.meeting(title: "Design review", start: "16:00", now: now)]
-        shot("reminders", 460, 620, VStack(alignment: .leading, spacing: 24) {
+        let messages = [CrewLines.drift(minutes: 11, app: "Xcode", tone: .neutral, now: now), CrewLines.usedUp(budget: 60, task: "Draft Q4 proposal", extensions: 2, temperament: .calm, now: now), CrewLines.meeting(title: "Design review", start: "16:00", now: now), CrewLines.windowEnd(now: now)]
+        shot("reminders", 460, 780, VStack(alignment: .leading, spacing: 24) {
             ForEach(messages) { m in HStack(alignment: .top, spacing: 0) { CrewView(act: .gesture(m.kind.gesture)).frame(width: 128, height: 128); PaperTag(message: m, pointsLeft: true) } }
             PlainCard(message: messages[0], answer: { _ in }, close: {})
         }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(hex: 0x6B5550)))

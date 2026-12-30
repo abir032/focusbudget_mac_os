@@ -44,6 +44,7 @@ final class AppModel {
     @ObservationIgnored var breakSaidAt: Date?
     @ObservationIgnored var usedUpSaidKey = ""
     @ObservationIgnored var taskSaidFor: Set<Date> = []
+    @ObservationIgnored var windowEndSaidFor: Set<Date> = []
     @ObservationIgnored var held: RawSpan?
     @ObservationIgnored var loopTask: Task<Void, Never>?
     @ObservationIgnored var tickCount = 0

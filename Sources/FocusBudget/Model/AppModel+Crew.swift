@@ -141,12 +141,16 @@ extension AppModel {
         if settings.modeInWorkHours, wasInWorkHours == false, inside, !settings.productiveMode { update { $0.productiveMode = true } }
     }
 
-    /// Break and task messages that no other part of the app makes.
+    /// Break, task and focus window messages that no other part of the app makes.
     func crewMinute() {
         guard !demo, settings.productiveMode, status == .tracking, activeBlock == nil else { return }
         if settings.breakReminders, workedWithoutBreak >= 90 * 60, breakSaidAt.map({ now.timeIntervalSince($0) > 90 * 60 }) ?? true, (minutesToMeeting ?? 60) > 5 {
             breakSaidAt = now
             send(CrewLines.breakDue(minutes: Int(workedWithoutBreak / 60), now: now))
+        }
+        // In a meeting the end of the window is no news.
+        if !inMeeting, let w = windows.last(where: { $0.state == .accepted && $0.end <= now && now.timeIntervalSince($0.end) < 180 }), windowEndSaidFor.insert(w.end).inserted {
+            send(CrewLines.windowEnd(now: now))
         }
         if let w = currentWindow, let t = currentTask, now.timeIntervalSince(w.start) < 180, !taskSaidFor.contains(w.start) {
             taskSaidFor.insert(w.start)

@@ -83,7 +83,7 @@ public struct BreakSession: Equatable, Sendable {
 // MARK: - Messages
 
 public enum CrewKind: Equatable, Sendable {
-    case drift, cap, usedUp, meeting, task, threshold(Int), blockDone, breakDue, balancedDay
+    case drift, cap, usedUp, meeting, task, windowEnd, threshold(Int), blockDone, breakDue, balancedDay
 
     /// Lower goes first.
     public var priority: Int {
@@ -92,7 +92,7 @@ public enum CrewKind: Equatable, Sendable {
         case .usedUp: 2
         case .drift, .cap: 3
         case .blockDone: 4
-        case .task: 5
+        case .task, .windowEnd: 5
         case .threshold: 6
         case .breakDue, .balancedDay: 7
         }
@@ -102,7 +102,7 @@ public enum CrewKind: Equatable, Sendable {
         case .drift, .cap: .drift
         case .usedUp, .threshold: .budget
         case .meeting: .meetings
-        case .task: .tasks
+        case .task, .windowEnd: .tasks
         case .blockDone: .blocks
         case .breakDue, .balancedDay: .breaks
         }
@@ -114,6 +114,7 @@ public enum CrewKind: Equatable, Sendable {
         case .usedUp: .turnOver
         case .meeting: .tapWrist
         case .task: .card
+        case .windowEnd: .wave
         case .blockDone: .back
         case .breakDue: .stretch
         case .balancedDay: .stamp
@@ -165,6 +166,10 @@ public enum CrewLines {
     }
     public static func task(_ title: String, until: String, now: Date) -> CrewMessage {
         CrewMessage(kind: .task, lines: ["Now: \(title).", "Free until \(until)."], buttons: [.init("Start", .startTask), .init("Not now", .notNow)], made: now)
+    }
+    /// Only that it ended. How much was done in it is never mentioned.
+    public static func windowEnd(now: Date) -> CrewMessage {
+        CrewMessage(kind: .windowEnd, lines: ["That’s the end of this focus window."], buttons: [], made: now)
     }
     public static func blockDone(_ name: String, now: Date) -> CrewMessage {
         CrewMessage(kind: .blockDone, lines: ["\(name)’s done."], buttons: [.init("Back to it", .backToWork), .init("15 more minutes", .fifteenMore)], made: now)
