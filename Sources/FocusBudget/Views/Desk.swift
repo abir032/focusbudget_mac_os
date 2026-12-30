@@ -157,10 +157,14 @@ final class CrewController: NSObject, CrewPresenter {
     /// The window it stands on, and where on it. Nil means the bottom of the screen.
     private var perchedOn: (id: CGWindowID, dx: CGFloat)?
     private var carrying = false
+    /// It was picked up with a reminder already told.
+    private var toldBefore = false
     private var carriedSince = 0.0, saidCarry = false
     /// While it is carried or in the air its window is larger, so that it can swing.
     private var roomy = false
     private var showing: CrewMessage?
+    /// It only came by, and leaves when nobody plays with it any more.
+    private var visiting = false
     private var nextStroll = Date.distantPast
 
     /// Demo runs keep off the desktop, except for `--only=play`.
@@ -223,7 +227,7 @@ final class CrewController: NSObject, CrewPresenter {
         crew?.wake()
     }
     private func sendAway() {
-        perchedOn = nil
+        perchedOn = nil; visiting = false
         guard let f = figure, f.isVisible else { return }
         fade(f, in: false)
     }
@@ -403,7 +407,7 @@ final class CrewController: NSObject, CrewPresenter {
         chat?.cancel(); hideTag(); errand?.cancel()
         carrying = false; crew?.held = false; crew?.airborne = false; makeRoom(false)
         setSeated(false)
-        showing = m
+        showing = m; visiting = false; toldBefore = false
         errand = Task { [weak self] in await self?.run(m) }
     }
 
@@ -418,11 +422,16 @@ final class CrewController: NSObject, CrewPresenter {
         }
         guard !Task.isCancelled else { return }
         perchedOn = s.on
+        announce(m.text)
+        await tell(m)
+    }
+
+    /// Says it where the character stands now, and waits for an answer.
+    private func tell(_ m: CrewMessage) async {
         crew?.act = .gesture(m.kind.gesture)
         showTag(message: m, line: nil)
         model.answerKey.action = { [weak self] in if let a = m.buttons.first?.answer { self?.model.answer(m, a) } }
         if !m.buttons.isEmpty { model.answerKey.register(letter: "\r") }
-        announce(m.text)
         guard let seconds = m.kind.secondsOnScreen else { return }
         try? await Task.sleep(for: .seconds(seconds))
         guard !Task.isCancelled else { return }
@@ -431,11 +440,25 @@ final class CrewController: NSObject, CrewPresenter {
         await leave()
     }
 
+    /// After a click on its way in, or after it was carried: the reminder still arrives, in the same words.
+    private func tellHere(_ m: CrewMessage, thrown: CGVector = .zero) {
+        errand?.cancel()
+        let first = tag == nil && !toldBefore
+        settle(); hideTag()
+        errand = Task { [weak self] in
+            await self?.fall(thrown)
+            guard let self, !Task.isCancelled, !self.carrying, self.showing?.id == m.id else { return }
+            if first { self.announce(m.text) }
+            await self.tell(m)
+        }
+    }
+
     private func leave() async {
         model.answerKey.unregister()
         hideTag()
         crew?.act = .gesture(.stand)
         if stays { refresh(); return }
+        visiting = true
         if let f = figure, !reduceMotion {
             let v = screen.visibleFrame, right = f.frame.midX > v.midX
             await walk(to: f.frame.minX + (right ? 1 : -1) * size * 1.2)
@@ -450,6 +473,8 @@ final class CrewController: NSObject, CrewPresenter {
         showing = nil
         errand?.cancel()
         model.crewFinished(m, .cancelled)   // does nothing when it was already answered
+        // Still in someone's hand: it leaves after it is put down.
+        if carrying { model.answerKey.unregister(); hideTag(); visiting = !stays; return }
         errand = Task { [weak self] in await self?.leave() }
     }
 
@@ -499,6 +524,7 @@ final class CrewController: NSObject, CrewPresenter {
         let s = model.settings
         let mayStay = s.crewOn && stays && (!model.demo || Self.testing) && s.onboardingDone && !model.crewHidden && !DeskSurfaces.fullScreenAppInFront && breakPanel == nil && !StageCrewNSView.inFront
         guard mayStay else {
+            if visiting, s.crewOn, !model.crewHidden, !DeskSurfaces.fullScreenAppInFront, breakPanel == nil, !StageCrewNSView.inFront { return }
             if figure?.isVisible == true { errand?.cancel(); chat?.cancel(); hideTag(); sendAway() }
             return
         }
@@ -554,13 +580,31 @@ final class CrewController: NSObject, CrewPresenter {
             self.quiet()
         }
     }
-    private func quiet() { hideTag(); crew?.act = model.crewAlongside; sitOrStand() }
+    private func quiet() {
+        hideTag()
+        if visiting { errand?.cancel(); errand = Task { [weak self] in await self?.leave() }; return }
+        crew?.act = model.crewAlongside; sitOrStand()
+    }
+    /// With a reminder in its hands it shows what it feels for a moment, and the words stay as they are.
+    private func feel(_ a: PlayAnswer, during m: CrewMessage) {
+        chat?.cancel()
+        crew?.act = .feeling(a.feeling)
+        chat = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(a.seconds))
+            guard let self, !Task.isCancelled, !self.carrying, !self.roomy, self.showing?.id == m.id else { return }
+            self.crew?.act = .gesture(m.kind.gesture)
+        }
+    }
 
     /// A click brings its answer and the three things people want most (CH6).
     fileprivate func poked() {
-        guard showing == nil, !roomy else { return }
+        guard !roomy else { return }
+        // On its way in: it stops and says it here.
+        if let m = showing, tag == nil { tellHere(m); return }
         model.passMood()
         let a = model.mood.poked(at: CACurrentMediaTime())
+        if let m = showing { feel(a, during: m); return }
+        if visiting { errand?.cancel(); settle() }
         func then(_ act: @escaping () -> Void) -> () -> Void { { [weak self] in self?.chat?.cancel(); self?.quiet(); act() } }
         react([a], choices: a.line != .yes ? [] : [
             ("Start block", then { [weak self] in self?.openStartBlock() }),
@@ -568,16 +612,22 @@ final class CrewController: NSObject, CrewPresenter {
             ("Open", then { NotificationCenter.default.post(name: .fbOpenDashboard, object: nil) })])
     }
     fileprivate func stroked(_ dx: CGFloat) {
-        guard showing == nil, !roomy else { return }
+        guard !roomy, showing == nil || tag != nil else { return }
         model.passMood()
         let cross = model.mood.annoyance > 0.3
-        if model.mood.stroke(dx: dx, at: CACurrentMediaTime()) { react([PlayAnswer(.content, cross ? .forgiven : .pet, 2.6)]) }
+        guard model.mood.stroke(dx: dx, at: CACurrentMediaTime()) else { return }
+        let a = PlayAnswer(.content, cross ? .forgiven : .pet, 2.6)
+        if let m = showing { feel(a, during: m); return }
+        if visiting { errand?.cancel(); settle() }
+        react([a])
     }
     fileprivate func lifted() -> Bool {
-        // A reminder is never carried away.
-        guard showing == nil else { return false }
+        // At any moment, also while it walks in or tells something (spec 5.10). Its words go along.
+        guard figure?.isVisible == true else { return false }
+        if !stays { visiting = true }
         carrying = true; carriedSince = CACurrentMediaTime(); saidCarry = false
-        errand?.cancel(); chat?.cancel(); hideTag(); settle(); setSeated(false)
+        toldBefore = showing != nil && tag != nil
+        errand?.cancel(); chat?.cancel(); if !toldBefore { hideTag() }; settle(); setSeated(false)
         crew?.airborne = false
         makeRoom(true)
         crew?.act = .gesture(.hang); crew?.held = true
@@ -588,13 +638,15 @@ final class CrewController: NSObject, CrewPresenter {
         crew?.gripX = p.x
         // The raised hand is at the cursor.
         put(NSPoint(x: p.x - size * 0.6, y: p.y - size * 0.93))
-        if model.mood.shake(dx: dx, at: CACurrentMediaTime()) { crew?.act = .feeling(.dizzy); hideTag() }
-        else if !saidCarry, CACurrentMediaTime() - carriedSince > CrewPlay.carryLineAfter { saidCarry = true; showTag(message: nil, line: CrewVoice.line(.carry, model.settings.crewLook.member)) }
+        if model.mood.shake(dx: dx, at: CACurrentMediaTime()) { crew?.act = .feeling(.dizzy); if showing == nil { hideTag() } else { followTag() } }
+        else if showing == nil, !saidCarry, CACurrentMediaTime() - carriedSince > CrewPlay.carryLineAfter { saidCarry = true; showTag(message: nil, line: CrewVoice.line(.carry, model.settings.crewLook.member)) }
         else { followTag() }
     }
     fileprivate func dropped(_ v: CGVector) {
         guard carrying else { return }
-        carrying = false; crew?.held = false; hideTag()
+        carrying = false; crew?.held = false
+        if let m = showing { tellHere(m, thrown: v); return }
+        hideTag()
         errand = Task { [weak self] in await self?.land(v) }
     }
 

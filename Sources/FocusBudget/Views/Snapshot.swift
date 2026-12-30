@@ -145,7 +145,18 @@ enum Snapshotter {
         await drop("thrown", NSPoint(x: area.minX + area.width * 0.12, y: area.minY + 300), CGVector(dx: 420, dy: 300))
         await drop("dizzy", NSPoint(x: area.minX + area.width * 0.2, y: area.minY + 220), shaking: true)
         model.crew?.say(CrewLines.drift(minutes: 11, app: "Xcode", tone: .neutral, now: model.now)); await run(d, 0.3)
-        print("a reminder can be carried away: \(d.lifted())")
+        // On its way in: a click makes it say it at once.
+        print("walking in, no words yet: \(words().isEmpty)"); d.poked(); await run(d, 0.5); report("reminder-clicked")
+        d.poked(); await run(d, 0.3); report("reminder-clicked-again")
+        await drop("reminder-carried", NSPoint(x: area.minX + area.width * 0.3, y: area.minY + 240))
+        // Caught on its way in, carried and dropped: the words come after it lands. Then an answer sends it away.
+        for range in [CrewRange.perch, .errands] {
+            model.update { $0.crewRange = range }
+            model.crew?.say(CrewLines.drift(minutes: 11, app: "Xcode", tone: .neutral, now: model.now)); await run(d, 0.3)
+            await drop("caught-\(range.rawValue)", NSPoint(x: area.minX + area.width * 0.4, y: area.minY + 240))
+            model.crew?.hideAll(); await run(d, 0.3)
+            if range == .errands { await drop("caught-leaving", NSPoint(x: area.minX + area.width * 0.5, y: area.minY + 240)); await run(d, 6); model.crew?.refresh(); print("left after being played with: \(!p.isVisible)") }
+        }
         board.orderOut(nil)
     }
 

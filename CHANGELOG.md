@@ -42,6 +42,7 @@ Newest first. Version numbers follow the design package.
 - The character wears headphones during a meeting, or during a Meeting or Call block.
 - The character comes by when an accepted focus window ends. It only says that it ended.
 - Two new kinds of things in the shop: textures for the day strip and other app icons. An icon shows in the Dock while the app is open.
+- You can click, stroke and carry the character while it brings a reminder, also on its way in. The reminder still arrives, in the same words.
 - Settings, General: save one of four matching wallpapers. The app never changes the wallpaper itself.
 - You can play with the character inside the app too: click it, stroke its hair, pick it up, shake it and drop it. Beside the pier it falls into the water and climbs out again.
 - Carried, it swings from its hand. Let go, it flies on a little, falls with its arms up and bends its knees once.
