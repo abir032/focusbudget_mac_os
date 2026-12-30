@@ -531,10 +531,12 @@ private struct PrivacyTab: View {
     private var excludedCount: String { let n = model.settings.excludedBundleIDs.count + model.settings.excludedHosts.count; return n == 0 ? "None yet" : n == 1 ? "1 item" : "\(n) items" }
 
     private func planRow(_ name: String, on: Bool, access: PlanService.Access, calendar: Bool) -> some View {
-        SwitchRow(title: name, detail: on && access == .denied && !model.demo ? "Off in System Settings" : "Read-only. Titles are never stored",
-                  on: Binding(get: { on && model.isPro }, set: { want in
+        SwitchRow(title: name, detail: access == .denied && !model.demo ? "Off in System Settings" : on && access == .notDetermined && !model.demo ? "macOS needs your permission again" : "Read-only. Titles are never stored",
+                  // On only when it can really read them.
+                  on: Binding(get: { on && model.isPro && (access == .granted || model.demo) }, set: { want in
                       if !want { calendar ? model.disconnectCalendar() : model.disconnectReminders(); return }
                       if !model.isPro && model.entitlements.status != .free { pro = .todayPlan; return }
+                      if access == .denied { PlanService.openPrivacySettings(calendar: calendar); return }
                       Task { calendar ? await model.connectCalendar() : await model.connectReminders() }
                   }))
     }

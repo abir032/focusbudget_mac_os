@@ -56,7 +56,10 @@ struct PlanView: View {
     private func accessOff(_ name: String, calendar: Bool) -> some View {
         HStack {
             Text("\(name) access is off.")
-            Button("Open System Settings") { PlanService.openPrivacySettings(calendar: calendar) }.buttonStyle(.outline)
+            // macOS asks only once. After a no, only System Settings can change it.
+            if (calendar ? model.calendarAccess : model.remindersAccess) == .notDetermined {
+                Button("Allow") { Task { calendar ? await model.connectCalendar() : await model.connectReminders() } }.buttonStyle(.ink)
+            } else { Button("Open System Settings") { PlanService.openPrivacySettings(calendar: calendar) }.buttonStyle(.outline) }
         }
     }
 

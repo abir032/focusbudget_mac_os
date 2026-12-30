@@ -51,6 +51,7 @@ Newest first. Version numbers follow the design package.
 - Drag the character to the left or right edge of the screen to tuck it away. It still takes commands.
 - The menu bar window can bring a hidden character back before the hour is over.
 - Fixed: a character that was called while it was fading away could disappear again.
+- Fixed: Calendar and Reminders looked switched on in Settings when macOS no longer allowed them. Plan now has an Allow button when macOS can still ask.
 - Settings, General: save one of four matching wallpapers. The app never changes the wallpaper itself.
 - You can play with the character inside the app too: click it, stroke its hair, pick it up, shake it and drop it. Beside the pier it falls into the water and climbs out again.
 - Carried, it swings from its hand. Let go, it flies on a little, falls with its arms up and bends its knees once.
