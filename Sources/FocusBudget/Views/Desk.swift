@@ -191,7 +191,7 @@ final class CrewController: NSObject, CrewPresenter {
         c.worn = model.wornItems
         c.speed = model.settings.temperament.speed
         c.strap = NSColor(LiveColour(model.settings.liveColour).mark)
-        if let f = figure, abs(f.frame.width - size) > 1 { f.setFrame(NSRect(origin: f.frame.origin, size: NSSize(width: size, height: size)), display: true) }
+        if let f = figure, !c.gliding, abs(f.frame.width - size) > 1 { f.setFrame(NSRect(origin: f.frame.origin, size: NSSize(width: size, height: size)), display: true) }
     }
 
     private func bringFigure(at p: NSPoint) {
@@ -246,19 +246,37 @@ final class CrewController: NSObject, CrewPresenter {
     /// Walks along one surface, for eight seconds at most.
     private func walk(to x: CGFloat) async {
         guard let f = figure, let c = crew, !reduceMotion else { figure?.setFrameOrigin(NSPoint(x: x, y: figure?.frame.minY ?? 0)); return }
+        settle()
         let from = f.frame.minX, distance = abs(x - from)
         guard distance > 4 else { return }
-        let seconds = min(8, Double(distance / (size * 0.95))), began = CACurrentMediaTime()
+        let seconds = min(8, Double(distance / (size * 0.95))), ends = CACurrentMediaTime() + seconds, left = min(x, from)
         c.facingRight = x > from
         c.act = .gesture(.walk)
-        while !Task.isCancelled, !carrying {
-            let t = min(1, (CACurrentMediaTime() - began) / seconds)
-            f.setFrameOrigin(NSPoint(x: from + (x - from) * t, y: f.frame.minY))
-            if t >= 1 { break }
-            try? await Task.sleep(for: .milliseconds(33))
+        together {
+            f.setFrame(NSRect(x: left, y: f.frame.minY, width: distance + f.frame.width, height: f.frame.height), display: false)
+            c.startGlide(from: from - left, to: x - left, seconds: seconds)
         }
+        while !Task.isCancelled, !carrying, c.gliding, CACurrentMediaTime() < ends {
+            try? await Task.sleep(for: .seconds(min(0.1, max(0.005, ends - CACurrentMediaTime()))))
+        }
+        settle()
         c.facingRight = false
-        if !carrying { c.act = .gesture(.stand) }
+        if c.act == .gesture(.walk) { c.act = .gesture(.stand) }
+    }
+    /// Ends a walk where the figure is now: the window goes back to the figure's own size.
+    private func settle() {
+        guard let f = figure, let c = crew, c.gliding else { return }
+        let x = f.frame.minX + c.glideX
+        together {
+            f.setFrame(NSRect(x: x, y: f.frame.minY, width: f.frame.height, height: f.frame.height), display: false)
+            c.endGlide()
+        }
+    }
+    /// The window and the figure inside it must change in the same frame.
+    private func together(_ change: () -> Void) {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        change()
+        CATransaction.commit()
     }
 
     private func fall() async {
@@ -353,6 +371,7 @@ final class CrewController: NSObject, CrewPresenter {
 
     private func showTag(message: CrewMessage?, line: String?) {
         hideTag()
+        settle()
         guard let f = figure else { return }
         let v = screen.visibleFrame, leftSide = f.frame.maxX + 280 > v.maxX
         let p = host(PaperTag(message: message, line: line, pointsLeft: !leftSide) { [weak self] a in if let m = message { self?.model.answer(m, a) } })
@@ -383,6 +402,7 @@ final class CrewController: NSObject, CrewPresenter {
         }
         dress()
         guard tag == nil, errand == nil || errand?.isCancelled == true || crew?.act != .gesture(.walk), let f = figure else { return }
+        settle()
         if let on = perchedOn {
             if let w = DeskSurfaces.windows().first(where: { $0.id == on.id }), on.dx < w.frame.width, w.frame.maxY + size < screen.frame.maxY {
                 f.setFrameOrigin(origin(x: w.frame.minX + on.dx, y: w.frame.maxY))
@@ -431,7 +451,7 @@ final class CrewController: NSObject, CrewPresenter {
     }
     fileprivate func lifted() {
         guard showing == nil else { return }
-        carrying = true; errand?.cancel(); chat?.cancel(); hideTag()
+        carrying = true; errand?.cancel(); chat?.cancel(); hideTag(); settle()
         crew?.act = .gesture(.hang)
     }
     fileprivate func carried(to p: NSPoint, dx: CGFloat) {
@@ -503,7 +523,7 @@ private final class DeskCrewView: CrewNSView {
     private var pressed: NSPoint?
     private var dragging = false
 
-    private var bodyRect: NSRect { NSRect(x: bounds.midX - bounds.width * 0.17, y: bounds.height * 0.02, width: bounds.width * 0.34, height: bounds.height * 0.94) }
+    private var bodyRect: NSRect { let r = figureRect; return NSRect(x: r.midX - r.width * 0.17, y: r.height * 0.02, width: r.width * 0.34, height: r.height * 0.94) }
     override func hitTest(_ p: NSPoint) -> NSView? { bodyRect.contains(convert(p, from: superview)) ? self : nil }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func updateTrackingAreas() {

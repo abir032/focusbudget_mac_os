@@ -34,4 +34,4 @@ A macOS 26 menu-bar app (Swift package, SwiftUI and AppKit, no third-party code)
 
 ## Known issues
 
-- The character uses about 9% of one core while it walks and 16% while it gestures. The spec allows 5%. See `docs/plans/0.11-living-place.md`.
+- The open menu bar window uses 10 to 18% of one core. See `docs/plans/0.11-living-place.md`.

@@ -182,6 +182,13 @@ extension AppModel {
     func updateMenuBar() {
         let paused = status == .paused, symbol = activeBlock?.symbol, left = max(0, 1 - budget.fraction)
         let hasDot = !newAppKeys.isEmpty
+        // The label is copied to every screen's menu bar each time it changes, so only real changes are set.
+        let text = settings.menuBarShowsText ? menuBarLabelText : nil, spoken = menuBarAccessibility
+        if text != menuBarText { menuBarText = text }
+        if spoken != menuBarSpoken { menuBarSpoken = spoken }
+        let key = "\(paused) \(symbol ?? "-") \((left * 40).rounded(.up)) \(hasDot)"
+        guard key != menuBarKey else { return }
+        menuBarKey = key
         let img = NSImage(size: NSSize(width: hasDot ? 32 : 27, height: 18), flipped: false) { rect in
             NSColor.black.set()
             let body = NSRect(x: 1.5, y: 4, width: 24, height: 10)
@@ -203,9 +210,7 @@ extension AppModel {
             return true
         }
         img.isTemplate = true
-        img.accessibilityDescription = menuBarAccessibility
         menuBarImage = img
-        menuBarText = settings.menuBarShowsText ? menuBarLabelText : nil
     }
 
     var menuBarLabelText: String {

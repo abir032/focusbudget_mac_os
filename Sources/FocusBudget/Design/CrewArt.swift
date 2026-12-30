@@ -77,7 +77,7 @@ struct CrewArt {
     /// The soles stand here in the drawing.
     static let floor: CGFloat = 326
 
-    let ctx: CGContext
+    var ctx: CGContext
     let look: CrewLook
     let pose: CrewPose
     /// Budget left, 0 to 1.
@@ -86,7 +86,11 @@ struct CrewArt {
     var worn: Set<String> = []
     var spin: Double = 0
     /// The first pass draws every shape fatter in white, which leaves the sticker edge around the figure.
-    private var rim = false
+    var rim = false
+    /// Set when the figure is shown as layers: parts are then placed instead of drawn.
+    var layers: CrewLayers?
+    /// Set while a part is measured: shapes then only report their size.
+    var measure: ((CGRect) -> Void)?
 
     init(ctx: CGContext, look: CrewLook, pose: CrewPose, level: Double, strap: CGColor, worn: Set<String> = [], spin: Double = 0) {
         self.ctx = ctx; self.look = look; self.pose = pose; self.level = level; strapColour = strap; self.worn = worn; self.spin = spin
@@ -101,6 +105,20 @@ struct CrewArt {
         art.figure()
     }
 
+    /// A piece that keeps its shape while the figure moves. `key` names everything in the pose that changes how the piece itself looks.
+    private func part(_ id: String, _ key: String = "", edge: Bool = true, _ body: (CrewArt) -> Void) {
+        guard let layers else { body(self); return }
+        layers.place(id, key, at: ctx.ctm, edge: edge, art: self, body)
+    }
+    /// Places every part in `layers` for this pose.
+    static func place(in layers: CrewLayers, look: CrewLook, pose: CrewPose, level: Double, strap: CGColor, worn: Set<String>, spin: Double) {
+        var p = pose
+        if look.wheelchair { p.sitInChair() }
+        var art = CrewArt(ctx: layers.space, look: look, pose: p, level: (level * 50).rounded() / 50, strap: strap, worn: worn, spin: spin)
+        art.layers = layers
+        art.figure()
+    }
+
     // MARK: Ink
 
     private nonisolated static let ink = rgb(0x0E0E0E), white = rgb(0xFFFFFF)
@@ -110,6 +128,11 @@ struct CrewArt {
     private func c(_ h: UInt32) -> CGColor { Self.rgb(h) }
 
     private func path(_ p: CGPath, fill: CGColor? = nil, stroke: CGColor? = nil, width: CGFloat = 2.6, alpha: CGFloat = 1) {
+        if let measure {
+            let r = p.boundingBoxOfPath
+            if !r.isNull { measure(r.insetBy(dx: -(width / 2 + 5), dy: -(width / 2 + 5)).applying(ctx.ctm)) }
+            return
+        }
         if rim {
             guard alpha == 1 else { return }
             ctx.setLineJoin(.round); ctx.setLineCap(.round)
@@ -149,26 +172,26 @@ struct CrewArt {
     private var seated: Bool { pose[.thigh] < 0.8 }
 
     private func figure() {
-        if look.wheelchair { chairBack() } else if pose.box { stool() }
+        if look.wheelchair { part("chairBack") { $0.chairBack() } } else if pose.box { part("stool") { $0.stool() } }
         move(0, pose[.drop], turn: pose[.sway], about: CGPoint(x: 100, y: Self.floor)) {
             move(turn: pose[.lean], about: CGPoint(x: 100, y: 200)) {
                 if pose.leftBehind { arm(left: true) }
                 if pose.rightBehind { arm(left: false) }
                 if !seated { leg(left: false); leg(left: true) }
-                torso()
+                part("torso", "\(pose.strap) \(pose.capsuleOnChest ? level : -1)") { $0.torso() }
                 if seated { leg(left: false); leg(left: true) }
-                if pose.card { move(100, 158) { sheet(74, 48); stroke("M-22 -10h34M-22 0h44M-22 10h24", Self.ink, 3) } }
-                if pose.stampCard { move(96, 168) { sheet(56, 34); circle(10, 0, 9, nil); stroke("M6 0l3 3 6-6"); stroke("M-20 -5h15M-20 5h11") } }
+                if pose.card { part("card") { a in a.move(100, 158) { a.sheet(74, 48); a.stroke("M-22 -10h34M-22 0h44M-22 10h24", Self.ink, 3) } } }
+                if pose.stampCard { part("stampCard") { a in a.move(96, 168) { a.sheet(56, 34); a.circle(10, 0, 9, nil); a.stroke("M6 0l3 3 6-6"); a.stroke("M-20 -5h15M-20 5h11") } } }
                 if !pose.leftBehind { arm(left: true) }
                 let cup = pose.rightProp == .cup
                 if !pose.rightBehind && !cup { arm(left: false) }
                 move(turn: pose[.head], about: CGPoint(x: 100, y: 92)) { head() }
                 if cup { arm(left: false) }
-                if pose.tapMarks { stroke("M129 133l7-6"); stroke("M133 142l9-2") }
-                if pose.laptop { laptop() }
+                if pose.tapMarks { part("tapMarks") { $0.stroke("M129 133l7-6"); $0.stroke("M133 142l9-2") } }
+                if pose.laptop { part("laptop") { $0.laptop() } }
             }
         }
-        if look.wheelchair { chairFront() }
+        if look.wheelchair { part("chairFront") { $0.chairFront() } }
     }
 
     private func sheet(_ w: CGFloat, _ h: CGFloat) { box(-w / 2, -h / 2, w, h, 3, Self.white) }
@@ -214,20 +237,30 @@ struct CrewArt {
     private func arm(left: Bool) {
         let side: CGFloat = left ? -1 : 1, top = c(worn.contains("rain-cape") ? 0xDAA340 : look.top)
         let j = left ? (pose[.ls], pose[.le], pose[.lw], pose[.lsU], pose[.lsF]) : (pose[.rs], pose[.re], pose[.rw], pose[.rsU], pose[.rsF])
-        let upper = 40 * j.3, lower = 35 * j.4
+        // Half units: a limb that turns towards you changes length in steps too small to see.
+        let upper = (80 * j.3).rounded() / 2, lower = (70 * j.4).rounded() / 2
+        let id = left ? "left" : "right"
         move(100 + side * 28, 113, turn: j.0) {
-            circle(0, 0, 10.6, top)
-            circle(0, upper, 9.2, top)
-            segment(21, 18, upper, top)
+            part(id + "Upper", "\(upper)") { a in
+                a.circle(0, 0, 10.6, top)
+                a.circle(0, upper, 9.2, top)
+                a.segment(21, 18, upper, top)
+            }
             move(0, upper, turn: j.1) {
                 let prop = left ? pose.leftProp : pose.rightProp
-                move(0, lower, turn: j.2) { hand(left ? pose.leftHand : pose.rightHand, side: -side); if prop != .cup { held(prop) } ; if left, worn.contains("paper-lantern"), prop == .none { lantern() } }
-                segment(18, 14, lower, top)
-                stroke("M\(f(-5 * side)) 5q\(f(6 * side)) 2 \(f(9 * side)) -2", Self.ink, 1.6, 0.45)
-                let cuff = "M-7.5 \(f(lower - 6))h15v7h-15Z"
-                d(cuff, fill: top, line: true); shade(cuff, 0.16)
-                if prop == .cup { move(0, lower, turn: j.2) { cup() } }
-                if !left, look.cane, prop == .none, pose.rightHand == .rest { move(0, lower + 14, turn: -(j.0 + j.1)) { stroke("M-6 0H10", Self.ink, 6); stroke("M2 0V\(f(326 - 113 - 40 - 35 - 14))", Self.ink, 4.5) } }
+                let kind = left ? pose.leftHand : pose.rightHand
+                move(0, lower, turn: j.2) {
+                    part(id + "Hand", "\(kind) \(prop) \(prop == .capsule ? level : 0)") { $0.hand(kind, side: -side); if prop != .cup { $0.held(prop) } }
+                    if left, worn.contains("paper-lantern"), prop == .none { lantern() }
+                }
+                part(id + "Lower", "\(lower)") { a in
+                    a.segment(18, 14, lower, top)
+                    a.stroke("M\(f(-5 * side)) 5q\(f(6 * side)) 2 \(f(9 * side)) -2", Self.ink, 1.6, 0.45)
+                    let cuff = "M-7.5 \(f(lower - 6))h15v7h-15Z"
+                    a.d(cuff, fill: top, line: true); a.shade(cuff, 0.16)
+                }
+                if prop == .cup { move(0, lower, turn: j.2) { part(id + "Cup") { $0.cup() } } }
+                if !left, look.cane, prop == .none, pose.rightHand == .rest { move(0, lower + 14, turn: -(j.0 + j.1)) { part("cane") { a in a.stroke("M-6 0H10", Self.ink, 6); a.stroke("M2 0V\(f(326 - 113 - 40 - 35 - 14))", Self.ink, 4.5) } } }
             }
         }
     }
@@ -278,32 +311,39 @@ struct CrewArt {
 
     private func lantern() {
         move(0, 20, turn: -(pose[.ls] + pose[.le] + pose[.lw])) {
-            stroke("M0 0V8", Self.ink, 2)
-            box(-11, 8, 22, 28, 7, c(0xDAA340)); box(-6, 5, 12, 5, 1.5, Self.ink, line: false)
-            circle(0, 22, 5, c(0xF3F1EC), line: false)
+            part("lantern") { a in
+                a.stroke("M0 0V8", Self.ink, 2)
+                a.box(-11, 8, 22, 28, 7, c(0xDAA340)); a.box(-6, 5, 12, 5, 1.5, Self.ink, line: false)
+                a.circle(0, 22, 5, c(0xF3F1EC), line: false)
+            }
         }
     }
 
     private func leg(left: Bool) {
         let side: CGFloat = left ? -1 : 1, colour = c(look.bottom)
         let (hip, knee, foot) = left ? (pose[.lh], pose[.lk], pose[.lf]) : (pose[.rh], pose[.rk], pose[.rf])
-        let thigh = 64 * pose[.thigh], shin: CGFloat = 58
+        let thigh = (128 * pose[.thigh]).rounded() / 2, shin: CGFloat = 58
+        let id = left ? "leftLeg" : "rightLeg", facing = pose.walking ? -1 : side, front = seated
         let blade = look.prosthesis && !left
         move(100 + side * 13, 196, turn: hip) {
-            circle(0, 0, 11.5, colour)
-            circle(0, thigh, 10.6, colour)
-            segment(25, 21, thigh, colour)
+            part(id + "Upper", "\(thigh)") { a in
+                a.circle(0, 0, 11.5, colour)
+                a.circle(0, thigh, 10.6, colour)
+                a.segment(25, 21, thigh, colour)
+            }
             move(0, thigh, turn: knee) {
-                circle(0, 0, 9.3, colour, line: false)
-                move(0, shin, turn: foot) { shoe(pose.walking ? -1 : side, front: seated) }
-                if blade {
-                    segment(21, 20, 16, colour)
-                    d("M-4.5 16H4.5V\(f(shin - 2))H-4.5Z", fill: c(0xB9B5AC), line: true)
-                    stroke("M-7 17H7", Self.ink, 4)
-                } else {
-                    segment(21, 17, shin, colour)
-                    stroke("M-6 2q6 3 11 0", Self.white, 1.6, 0.22)
-                    d("M-9 \(f(shin - 5))h18v6h-18Z", fill: colour, line: true)
+                move(0, shin, turn: foot) { part(id + "Shoe", "\(facing) \(front)") { $0.shoe(facing, front: front) } }
+                part(id + "Lower") { a in
+                    a.circle(0, 0, 9.3, colour, line: false)
+                    if blade {
+                        a.segment(21, 20, 16, colour)
+                        a.d("M-4.5 16H4.5V\(f(shin - 2))H-4.5Z", fill: c(0xB9B5AC), line: true)
+                        a.stroke("M-7 17H7", Self.ink, 4)
+                    } else {
+                        a.segment(21, 17, shin, colour)
+                        a.stroke("M-6 2q6 3 11 0", Self.white, 1.6, 0.22)
+                        a.d("M-9 \(f(shin - 5))h18v6h-18Z", fill: colour, line: true)
+                    }
                 }
             }
         }
@@ -363,6 +403,12 @@ struct CrewArt {
     // MARK: Head
 
     private func head() {
+        part("headBack") { $0.headBack() }
+        move(pose[.faceX], pose[.eyeY] * 0.4) { face() }
+        part("headFront") { $0.headFront() }
+    }
+
+    private func headBack() {
         let skin = c(look.skin), hair = c(look.hair)
         switch look.style {
         case .bob: d("M100 13C72 11 62 32 63 54C64 70 61 82 66 93C72 97 82 96 86 91H114C118 96 128 97 134 93C139 82 136 70 137 54C138 32 128 11 100 13Z", fill: hair, line: true)
@@ -382,7 +428,10 @@ struct CrewArt {
         d("M74 50C74 32 84 \(brow) 100 \(brow)C116 \(brow) 126 32 126 50C126 64 123 74 115 82C109 88 105 90 100 90C95 90 91 88 85 82C77 74 74 64 74 50Z", fill: skin, line: true)
         shade("M118 34C122 54 118 72 102 90C107 89 110 87 115 82C123 74 126 64 126 50C126 42 123 37 118 34Z", 0.1)
         if look.beard { d("M75 58C77 70 80 76 85 82C91 88 95 90 100 90C105 90 109 88 115 82C120 76 123 70 125 58C121 67 117 70 111 70C106 67 94 67 89 70C83 70 79 67 75 58Z", fill: look.style.isHeadwear ? c(0x2A1E1A) : hair) }
-        move(pose[.faceX], pose[.eyeY] * 0.4) { face() }
+    }
+
+    private func headFront() {
+        let hair = c(look.hair)
         switch look.style {
         case .bob:
             d("M71 66C68 36 80 18 101 18C122 18 132 36 129 66C127 58 125 50 121 43C112 44 100 41 92 33C88 42 77 48 74 54Z", fill: hair, line: true)
@@ -422,29 +471,30 @@ struct CrewArt {
             case .open:
                 move(scale: CGSize(width: 1, height: max(0.06, pose[.lid])), about: CGPoint(x: x, y: ey)) {
                     move(x, ey) {
-                        d("M-6 .6Q0 -6.4 6 .4Q0 5.2 -6 .6Z", fill: Self.white)
-                        move(pose[.eyeX], pose[.eyeY]) { circle(0, -0.2, 3.5, c(0x2A1E1A), line: false); circle(1.1, -1.5, 1.1, Self.white, line: false) }
-                        stroke("M-6.4 .8Q0 -6.6 6.4 .4", Self.ink, 2.3)
-                        stroke("M-3 4.4q3 1 6 0", Self.ink, 1.1, 0.35)
+                        part("eyeWhite\(x)", edge: false) { $0.d("M-6 .6Q0 -6.4 6 .4Q0 5.2 -6 .6Z", fill: Self.white) }
+                        move(pose[.eyeX], pose[.eyeY]) { part("pupil\(x)", edge: false) { $0.circle(0, -0.2, 3.5, c(0x2A1E1A), line: false); $0.circle(1.1, -1.5, 1.1, Self.white, line: false) } }
+                        part("lid\(x)", edge: false) { $0.stroke("M-6.4 .8Q0 -6.6 6.4 .4", Self.ink, 2.3); $0.stroke("M-3 4.4q3 1 6 0", Self.ink, 1.1, 0.35) }
                     }
                 }
-            case .happy: move(x, ey) { stroke("M-6 2q6-7 12 0", Self.ink, 2.4) }
-            case .shut: move(x, ey) { stroke("M-6 0q6 4.5 12 0", Self.ink, 2.4) }
-            case .squeeze: move(x, ey, scale: CGSize(width: x < 100 ? 1 : -1, height: 1)) { stroke("M-5 -4l9 4-9 4", Self.ink, 2.4) }
+            case .happy: move(x, ey) { part("shutEye\(x)", "happy", edge: false) { $0.stroke("M-6 2q6-7 12 0", Self.ink, 2.4) } }
+            case .shut: move(x, ey) { part("shutEye\(x)", "shut", edge: false) { $0.stroke("M-6 0q6 4.5 12 0", Self.ink, 2.4) } }
+            case .squeeze: move(x, ey, scale: CGSize(width: x < 100 ? 1 : -1, height: 1)) { part("shutEye\(x)", "squeeze", edge: false) { $0.stroke("M-5 -4l9 4-9 4", Self.ink, 2.4) } }
             case .dizzy:
-                circle(x, ey, 6.3, Self.white, width: 2)
-                move(x, ey, turn: spin) { stroke("M0 0c1.5-2 3.5 0 2.5 2c-1 2-4.5 2-5-.5c-.5-2.5 1.5-5.5 4.5-5", Self.ink, 1.7) }
+                part("dizzyEye\(x)", edge: false) { $0.circle(x, ey, 6.3, Self.white, width: 2) }
+                move(x, ey, turn: spin) { part("swirl\(x)", edge: false) { $0.stroke("M0 0c1.5-2 3.5 0 2.5 2c-1 2-4.5 2-5-.5c-.5-2.5 1.5-5.5 4.5-5", Self.ink, 1.7) } }
             }
         }
         let browColour = look.style.isHeadwear ? c(0x2A1E1A) : c(look.hair)
         for (s, x) in [(-1.0, eyes[0]), (1.0, eyes[1])] as [(CGFloat, CGFloat)] {
-            move(x, ey - 10 - pose[.browLift], turn: -pose[.browTurn] * s, scale: CGSize(width: s, height: 1)) { stroke("M-6 1.5Q1 -2.5 7 1.8", browColour, 2.9) }
+            move(x, ey - 10 - pose[.browLift], turn: -pose[.browTurn] * s, scale: CGSize(width: s, height: 1)) { part("brow\(x)", edge: false) { $0.stroke("M-6 1.5Q1 -2.5 7 1.8", browColour, 2.9) } }
         }
-        move(100, 58, scale: CGSize(width: pose[.faceX] < -3 ? -1 : 1, height: 1)) { stroke("M1.5 0C3 5 5 8 3.5 10q-3 1.5 -6.5 0", Self.ink, 1.7, 0.55) }
-        mouth()
+        move(100, 58, scale: CGSize(width: pose[.faceX] < -3 ? -1 : 1, height: 1)) { part("nose", edge: false) { $0.stroke("M1.5 0C3 5 5 8 3.5 10q-3 1.5 -6.5 0", Self.ink, 1.7, 0.55) } }
+        part("mouth", "\(pose.mouth)", edge: false) { $0.mouth() }
         if look.glasses || worn.contains("round-glasses") {
-            for x in eyes { box(x - 8.5, ey - 7.5, 17, 15.5, 6.5, nil, width: 2.2) }
-            stroke("M97 54q3-2 6 0", Self.ink, 2.2)
+            part("glasses", edge: false) { a in
+                for x in eyes { a.box(x - 8.5, ey - 7.5, 17, 15.5, 6.5, nil, width: 2.2) }
+                a.stroke("M97 54q3-2 6 0", Self.ink, 2.2)
+            }
         }
     }
 
@@ -477,5 +527,122 @@ extension CrewPose {
         for (j, v) in [(Joint.thigh, 0.38), (.lh, 6), (.lk, -6), (.rh, -6), (.rk, 6), (.lf, 0), (.rf, 0), (.lean, self[.lean] * 0.4), (.drop, 40 + (up < 30 ? min(0, up) : 0))] { self[j] = v }
         box = false
         walking = false
+    }
+}
+
+// MARK: - Layers
+
+/// The figure as a stack of small pictures that Core Animation moves. Each part is drawn once, then only its transform changes,
+/// so a moving character costs almost no drawing. The white edges lie together under all the ink, as in the two passes of `CrewArt.draw`.
+@MainActor
+final class CrewLayers {
+    let root = CALayer()
+    /// Never drawn into. It only keeps track of nested transforms.
+    let space = CrewLayers.bitmap(1, 1)!
+    private let edges = CALayer(), inks = CALayer()
+    private struct Picture { var box: CGRect; var ink: CGImage?; var edge: CGImage? }
+    private final class Slot { let layer = CALayer(); var picture = ""; var at = CGAffineTransform.identity; var order = -1; var used = 0 }
+    private var pictures: [String: Picture] = [:]
+    private var slots: [String: Slot] = [:]
+    private var frame = 0, count = 0, reordered = false
+    private var scale: CGFloat = 0
+
+    init() { root.addSublayer(edges); root.addSublayer(inks) }
+
+    private static func bitmap(_ w: Int, _ h: Int) -> CGContext? {
+        CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+    }
+
+    /// Call when the look, the clothes or the strap colour change.
+    func forget() { pictures = [:]; for s in slots.values { s.picture = "" } }
+
+    /// `body` places the parts. The figure stands on the bottom edge of `place`, as in `CrewDrawing.draw`.
+    func show(in place: CGRect, backing: CGFloat, mirrored: Bool, _ body: () -> Void) {
+        let size = place.size
+        let s = min(size.width / CrewArt.frame.width, size.height / CrewArt.frame.height)
+        guard s > 0 else { return }
+        // Twice the pixels, so that turned pictures stay sharp.
+        if abs(scale - s * backing * 2) > 0.001 { scale = s * backing * 2; forget() }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        root.position = CGPoint(x: place.midX - (mirrored ? -1 : 1) * CrewArt.frame.width / 2 * s, y: place.maxY - CrewArt.frame.height * s)
+        root.setAffineTransform(CGAffineTransform(scaleX: mirrored ? -s : s, y: s))
+        frame += 1; count = 0
+        body()
+        for s in slots.values where s.layer.isHidden != (s.used != frame) { s.layer.isHidden.toggle() }
+        if reordered {
+            reordered = false
+            for parent in [edges, inks] {
+                parent.sublayers = slots.values.filter { $0.layer.superlayer === parent }.sorted { ($0.used == frame ? $0.order : 0) < ($1.used == frame ? $1.order : 0) }.map(\.layer)
+            }
+        }
+        CATransaction.commit()
+        if pictures.count > 200 { forget() }
+    }
+
+    /// Hands a repeating movement to Core Animation, which then plays it without this app. Only for movements whose parts keep their shape.
+    func loop(seconds: Double, from phase: Double, frames: Int, _ show: (Double) -> Void) {
+        var path: [String: [(CGPoint, CATransform3D)]] = [:]
+        for i in 0...frames {
+            show(Double(i) / Double(frames))
+            for (id, s) in slots where s.used == frame { path[id, default: []].append((s.layer.position, s.layer.transform)) }
+        }
+        let began = CACurrentMediaTime() - phase * seconds
+        for (id, steps) in path where steps.count == frames + 1 {
+            guard let l = slots[id]?.layer else { continue }
+            let place = CAKeyframeAnimation(keyPath: "position"), turn = CAKeyframeAnimation(keyPath: "transform")
+            place.values = steps.map { NSValue(point: $0.0) }; turn.values = steps.map { NSValue(caTransform3D: $0.1) }
+            for a in [place, turn] {
+                a.duration = seconds; a.repeatCount = .infinity; a.beginTime = l.convertTime(began, from: nil)
+                l.add(a, forKey: a.keyPath)
+            }
+        }
+    }
+    func endLoop() { for s in slots.values { s.layer.removeAllAnimations() } }
+
+    func place(_ id: String, _ key: String, at: CGAffineTransform, edge: Bool, art: CrewArt, _ body: (CrewArt) -> Void) {
+        count += 1
+        let name = id + " " + key
+        let p = pictures[name] ?? draw(art, edge: edge, body)
+        pictures[name] = p
+        put(id, name, p.box, p.ink, at, in: inks)
+        if edge { put("edge " + id, name, p.box, p.edge, at, in: edges) }
+    }
+
+    private func put(_ id: String, _ name: String, _ box: CGRect, _ image: CGImage?, _ at: CGAffineTransform, in parent: CALayer) {
+        let s = slots[id] ?? Slot()
+        if slots[id] == nil { slots[id] = s; s.layer.anchorPoint = .zero; parent.addSublayer(s.layer) }
+        s.used = frame
+        if s.order != count { s.order = count; reordered = true }
+        let fresh = s.picture != name
+        if fresh { s.picture = name; s.layer.contents = image; s.layer.bounds = CGRect(origin: .zero, size: box.size) }
+        guard fresh || !near(s.at, at) else { return }
+        s.at = at
+        s.layer.position = box.origin.applying(at)
+        s.layer.setAffineTransform(CGAffineTransform(a: at.a, b: at.b, c: at.c, d: at.d, tx: 0, ty: 0))
+    }
+    private func near(_ x: CGAffineTransform, _ y: CGAffineTransform) -> Bool {
+        abs(x.a - y.a) + abs(x.b - y.b) + abs(x.c - y.c) + abs(x.d - y.d) < 0.0005 && abs(x.tx - y.tx) + abs(x.ty - y.ty) < 0.02
+    }
+
+    private func draw(_ art: CrewArt, edge: Bool, _ body: (CrewArt) -> Void) -> Picture {
+        var a = art, box = CGRect.null
+        a.layers = nil
+        a.ctx = Self.bitmap(1, 1)!
+        a.measure = { box = box.union($0) }
+        body(a)
+        a.measure = nil
+        guard !box.isNull else { return Picture(box: .zero) }
+        box = box.integral
+        func image(rim: Bool) -> CGImage? {
+            guard let c = Self.bitmap(Int((box.width * scale).rounded(.up)), Int((box.height * scale).rounded(.up))) else { return nil }
+            c.translateBy(x: 0, y: CGFloat(c.height))
+            c.scaleBy(x: CGFloat(c.width) / box.width, y: -CGFloat(c.height) / box.height)
+            c.translateBy(x: -box.minX, y: -box.minY)
+            a.ctx = c; a.rim = rim
+            body(a)
+            return c.makeImage()
+        }
+        return Picture(box: box, ink: image(rim: false), edge: edge ? image(rim: true) : nil)
     }
 }

@@ -27,6 +27,10 @@ Newest first. Version numbers follow the design package.
 - New app icon.
 - New installs: the halfway reminder starts off and break suggestions start on. The Gym block is 90 minutes and Break is 15.
 - Detailed settings survive when a later version adds a setting.
+- The character is shown as moving layers instead of being redrawn. Walking on the desktop now costs under 1% of one core after the first second, and standing about 0.5%.
+- The character does not move in Low Power Mode.
+- The menu bar icon is redrawn only when it changes.
+- `--snapshot=<dir> --only=layers` checks the moving character against the plain drawing.
 
 ### Fixed
 

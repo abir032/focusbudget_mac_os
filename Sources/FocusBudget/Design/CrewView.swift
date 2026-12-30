@@ -55,16 +55,16 @@ struct CrewView: NSViewRepresentable {
 
 @MainActor
 class CrewNSView: NSView {
-    var look = CrewMember.mina.look { didSet { if look != oldValue { wake() } } }
+    var look = CrewMember.mina.look { didSet { if look != oldValue { layers.forget(); wake() } } }
     var act = CrewAct.gesture(.stand) { didSet { if act != oldValue { started = CACurrentMediaTime(); wake() } } }
     var level = 0.5 { didSet { if abs(level - oldValue) > 0.004 { wake() } } }
-    var worn: Set<String> = [] { didSet { if worn != oldValue { wake() } } }
-    var strap = NSColor.red { didSet { needsDisplay = true } }
+    var worn: Set<String> = [] { didSet { if worn != oldValue { layers.forget(); wake() } } }
+    var strap = NSColor.red { didSet { if strap != oldValue { layers.forget(); show() } } }
     var speed = 1.0
     var still = false
     /// In a window the character pauses while the app is not in front. On the desktop it does not.
     var inWindow = false
-    var facingRight = false { didSet { if facingRight != oldValue { needsDisplay = true } } }
+    var facingRight = false { didSet { if facingRight != oldValue { show() } } }
     /// Extra lean and swing while it is carried.
     var adjust: ((inout CrewPose) -> Void)?
     var forcedGaze: CGPoint?
@@ -78,24 +78,20 @@ class CrewNSView: NSView {
     private var idle: Timer?
     private var nextBlink = CACurrentMediaTime() + 2
     private var cursor = CGPoint.zero
+    private var cursorMoved = 0.0
     private var fresh = true
-    private static let walkFrames = 24
-    private var walkFrame = -1
-    private var walkCache: [Int: CGImage] = [:]
-    private var walkKey = ""
+    private let layers = CrewLayers()
 
-    private func walkImage() -> CGImage? {
-        let scale = window?.backingScaleFactor ?? 2, w = Int(bounds.width * scale), h = Int(bounds.height * scale)
-        let key = "\(w)x\(h) \(look) \(worn.sorted()) \(Int(level * 40)) \(strap) \(effectiveAppearance.name.rawValue)"
-        if key != walkKey { walkKey = key; walkCache = [:] }
-        if let i = walkCache[walkFrame] { return i }
-        guard w > 0, let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                       bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
-        c.translateBy(x: 0, y: CGFloat(h)); c.scaleBy(x: scale, y: -scale)
-        CrewDrawing.draw(c, in: bounds, look: look, pose: now, level: level, strap: strap, worn: worn)
-        walkCache[walkFrame] = c.makeImage()
-        return walkCache[walkFrame]
+    /// Puts the current pose on screen. Pictures that never move are drawn once instead.
+    private func show() {
+        guard !still, bounds.width > 0 else { layers.root.isHidden = true; needsDisplay = true; return }
+        if layers.root.superlayer == nil { layer?.addSublayer(layers.root) }
+        layers.root.isHidden = false
+        layers.show(in: figureRect, backing: window?.backingScaleFactor ?? 2, mirrored: facingRight) {
+            CrewArt.place(in: layers, look: look, pose: now, level: shownLevel, strap: strap.cgColor, worn: worn, spin: spin)
+        }
     }
+    private var spin: Double { (CACurrentMediaTime() * 420).truncatingRemainder(dividingBy: 360) }
 
     override var isFlipped: Bool { true }
     override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric) }
@@ -112,22 +108,68 @@ class CrewNSView: NSView {
     }
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    private var reduceMotion: Bool { still || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    private var reduceMotion: Bool { still || ProcessInfo.processInfo.isLowPowerModeEnabled || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     private var mayMove: Bool { window?.isVisible == true && !reduceMotion && (!inWindow || NSApp.isActive) }
 
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); window == nil ? stop() : wake() }
-    override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); needsDisplay = true }
+    override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); show() }
+    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); show() }
     @objc private func conditionsChanged() { wake() }
 
-    func stop() { link?.invalidate(); link = nil; idle?.invalidate(); idle = nil }
+    func stop() { link?.invalidate(); link = nil; idle?.invalidate(); idle = nil; if looping { looping = false; layers.endLoop() } }
+
+    // MARK: Gliding
+    // Moving a window costs more than moving a layer, so on the desktop the window covers the whole way and the figure slides inside it.
+
+    private struct Glide { var from: CGFloat; var to: CGFloat; var began: Double; var seconds: Double }
+    private var glide: Glide?
+    var gliding: Bool { glide != nil }
+    /// Where the figure is now, counted from the left edge of the view.
+    var glideX: CGFloat {
+        guard let g = glide else { return 0 }
+        return g.from + (g.to - g.from) * min(1, (CACurrentMediaTime() - g.began) / g.seconds)
+    }
+    /// The square the figure stands in.
+    var figureRect: CGRect { glide == nil ? bounds : CGRect(x: glideX, y: 0, width: bounds.height, height: bounds.height) }
+
+    func startGlide(from: CGFloat, to: CGFloat, seconds: Double) {
+        glide = Glide(from: from, to: to, began: CACurrentMediaTime(), seconds: seconds)
+        show()
+        let a = CABasicAnimation(keyPath: "position.x"), x = layers.root.position.x
+        a.fromValue = x; a.toValue = x + to - from; a.duration = seconds
+        a.fillMode = .forwards; a.isRemovedOnCompletion = false
+        layers.root.add(a, forKey: "glide")
+    }
+    func endGlide() { glide = nil; layers.root.removeAnimation(forKey: "glide"); show() }
+
+    // MARK: Walking
+    // The longest movement. Its parts never change shape, so after the first steps Core Animation plays it alone.
+
+    private var looping = false
+    private var loopStarted = 0.0
+    private var loopPhase: Double { ((CACurrentMediaTime() - loopStarted) * speed / CrewGesture.walk.duration).truncatingRemainder(dividingBy: 1) }
+    private func loopWalk() {
+        link?.invalidate(); link = nil
+        looping = true; loopStarted = started; shownLevel = level
+        let phase = loopPhase
+        layers.loop(seconds: CrewGesture.walk.duration / speed, from: phase, frames: 24) { p in
+            now = CrewGesture.walk.pose(at: p * CrewGesture.walk.duration * 0.99999)
+            show()
+        }
+    }
 
     func wake() {
         guard window != nil else { return }
         idle?.invalidate(); idle = nil
+        if looping {
+            looping = false
+            layers.endLoop()
+            now = CrewGesture.walk.pose(at: loopPhase * CrewGesture.walk.duration)
+        }
         guard mayMove else {
             link?.invalidate(); link = nil
             now = act.pose(at: 0, still: true); adjust?(&now); shownLevel = level
-            needsDisplay = true
+            show()
             return
         }
         if fresh { now = act.pose(at: 0, still: false); shownLevel = level; fresh = false }
@@ -141,13 +183,18 @@ class CrewNSView: NSView {
 
     private func rest() {
         link?.invalidate(); link = nil
-        let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+        // Often enough for its eyes while the cursor is in use, every two seconds when it is not.
+        let now = CACurrentMediaTime(), wait = act.watchesCursor && now - cursorMoved < 4 ? 0.25 : min(2, max(0.05, nextBlink - now))
+        let t = Timer(timeInterval: wait, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let m = NSEvent.mouseLocation
-                if CACurrentMediaTime() >= self.nextBlink || (self.act.watchesCursor && hypot(m.x - self.cursor.x, m.y - self.cursor.y) > 6) { self.wake() }
+                if self.act.watchesCursor, hypot(m.x - self.cursor.x, m.y - self.cursor.y) > 6 { self.cursorMoved = CACurrentMediaTime(); self.wake() }
+                else if CACurrentMediaTime() >= self.nextBlink { self.wake() }
+                else { self.rest() }
             }
         }
+        t.tolerance = wait / 5
         RunLoop.main.add(t, forMode: .common)
         idle = t
     }
@@ -156,13 +203,7 @@ class CrewNSView: NSView {
         guard mayMove else { wake(); return }
         let t = l.timestamp, dt = last == 0 ? 1 / 30 : min(0.05, t - last)
         last = t
-        if act == .gesture(.walk), adjust == nil {
-            // One step is the same every time, so it is drawn once and then played back.
-            let i = Int((t - started) * speed / CrewGesture.walk.duration * Double(Self.walkFrames)) % Self.walkFrames
-            if i != walkFrame { walkFrame = i; now = act.pose(at: Double(i) / Double(Self.walkFrames) * CrewGesture.walk.duration, still: false); needsDisplay = true }
-            return
-        }
-        walkFrame = -1
+        if act == .gesture(.walk), adjust == nil, t - started > 0.35, abs(level - shownLevel) < 0.03 { loopWalk(); return }
         var target = act.pose(at: (t - started) * speed, still: false)
         adjust?(&target)
 
@@ -199,7 +240,7 @@ class CrewNSView: NSView {
             if t > nextBlink + 0.11 { nextBlink = t + .random(in: 1.6...5.6) } else { now[.lid] = 0.06 }
         }
         if case .gesture(let g) = act, !g.loops, t - started < g.duration { moving = true }
-        needsDisplay = true
+        show()
         if !moving { rest() }
     }
 
@@ -213,17 +254,31 @@ class CrewNSView: NSView {
         return CGPoint(x: dx / d * g * (facingRight ? -1 : 1), y: dy / d * g)
     }
 
+    /// The layers as one picture, and the share of pixels that clearly differ from the plain drawing. For `--only=layers`.
+    func compare(_ act: CrewAct, scale: Int = 2) -> (picture: CGImage?, differs: Double) {
+        self.act = act; stop()
+        now = act.pose(at: 0, still: true); shownLevel = level
+        show()
+        let w = Int(bounds.width) * scale, h = Int(bounds.height) * scale
+        func picture(_ body: (CGContext) -> Void) -> CGContext? {
+            guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue) else { return nil }
+            c.translateBy(x: 0, y: CGFloat(h)); c.scaleBy(x: CGFloat(scale), y: -CGFloat(scale))
+            body(c)
+            return c
+        }
+        guard let a = picture({ self.layers.root.superlayer?.render(in: $0) }),
+              let b = picture({ CrewDrawing.draw($0, in: self.bounds, look: self.look, pose: self.now, level: self.level, strap: self.strap, worn: self.worn, spin: self.spin, mirrored: self.facingRight) }),
+              let x = a.data?.assumingMemoryBound(to: UInt8.self), let y = b.data?.assumingMemoryBound(to: UInt8.self) else { return (nil, 1) }
+        var far = 0
+        for i in stride(from: 0, to: w * h * 4, by: 4) where (0..<4).contains(where: { abs(Int(x[i + $0]) - Int(y[i + $0])) > 90 }) { far += 1 }
+        return (a.makeImage(), Double(far) / Double(w * h))
+    }
+
     override func draw(_ dirty: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        if walkFrame >= 0, link != nil, act == .gesture(.walk), let i = walkImage() {
-            ctx.saveGState()
-            // Core Graphics draws images upwards; this view counts downwards.
-            ctx.translateBy(x: facingRight ? bounds.width : 0, y: bounds.height); ctx.scaleBy(x: facingRight ? -1 : 1, y: -1)
-            ctx.draw(i, in: CGRect(origin: .zero, size: bounds.size))
-            ctx.restoreGState()
-            return
-        }
-        CrewDrawing.draw(ctx, in: bounds, look: look, pose: now, level: shownLevel, strap: strap, worn: worn, spin: (CACurrentMediaTime() * 420).truncatingRemainder(dividingBy: 360), mirrored: facingRight)
+        // On screen the layers show the figure. Snapshots still ask for a drawing.
+        if !still, NSGraphicsContext.current?.isDrawingToScreen == true { return }
+        CrewDrawing.draw(ctx, in: figureRect, look: look, pose: now, level: shownLevel, strap: strap, worn: worn, spin: spin, mirrored: facingRight)
     }
 }
 

@@ -86,7 +86,7 @@ struct MenuBarLabel: View {
             Image(nsImage: model.menuBarImage)
             if let t = model.menuBarText { Text(t).monospacedDigit() }
         }
-        .accessibilityLabel(model.menuBarAccessibility)
+        .accessibilityLabel(model.menuBarSpoken)
         .task {
             guard !started else { return }
             started = true

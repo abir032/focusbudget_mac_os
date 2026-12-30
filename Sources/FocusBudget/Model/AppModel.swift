@@ -119,6 +119,8 @@ final class AppModel {
 
     // MARK: Menu bar and misc
     var menuBarImage = NSImage()
+    var menuBarSpoken = ""
+    @ObservationIgnored var menuBarKey = ""
     var menuBarText: String?
     var toast: String?
     var openAppsRequest = false

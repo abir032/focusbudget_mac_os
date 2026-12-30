@@ -8,15 +8,38 @@ import FBCore
 enum Snapshotter {
     struct Shot { var name: String; var size: CGSize; var dark = false; var view: AnyView; var titled = false; var section: DashboardSection? }
 
+    /// `--only=layers`: every pose as the moving layers show it, compared with the plain drawing.
+    private static func layers(_ dir: String) {
+        let acts = CrewGesture.allCases.map(CrewAct.gesture) + CrewFeeling.allCases.map(CrewAct.feeling)
+        var looks = CrewMember.allCases.map(\.look)
+        looks[1].wheelchair = true; looks[2].cane = true; looks[3].prosthesis = true
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 190, height: 190), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        for (i, act) in acts.enumerated() {
+            let v = CrewNSView(frame: CGRect(x: 0, y: 0, width: 190, height: 190))
+            window.contentView = v
+            v.look = looks[i % looks.count]; v.facingRight = i % 5 == 0
+            if i % 4 == 0 { v.worn = Set(Shop.items.map(\.id)) }
+            let r = v.compare(act)
+            print(String(format: "layers %d %@: %.2f%% of pixels differ", i, "\(act)", r.differs * 100))
+            if let p = r.picture { try? NSBitmapImageRep(cgImage: p).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: String(format: "%@/layers-%02d.png", dir, i))) }
+        }
+    }
+
     /// `--only=desk`: one errand on the real desktop, about ten seconds. Saves each panel and prints where it stood.
     private static func desk(_ model: AppModel, _ dir: String) async {
         let m = CrewLines.drift(minutes: 11, app: "Xcode", tone: .neutral, now: model.now)
         func report(_ step: String) {
             let panels = NSApp.windows.filter { $0 is NSPanel && $0.isVisible && $0.alphaValue > 0 }
+            if let c = panels.compactMap({ $0.contentView as? CrewNSView }).first, let p = c.window { print("\(step): the figure is at x \(Int(p.frame.minX + c.glideX))") }
             print("\(step): \(panels.count) panels \(panels.map { NSStringFromRect($0.frame) })")
             for (i, p) in panels.enumerated() {
                 guard let v = p.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
-                v.cacheDisplay(in: v.bounds, to: rep)
+                if v is CrewNSView, let g = NSGraphicsContext(bitmapImageRep: rep)?.cgContext, let shown = v.layer?.presentation() {
+                    // The layers as they are on screen at this moment, in the middle of their animations.
+                    g.translateBy(x: 0, y: v.bounds.height); g.scaleBy(x: 1, y: -1)
+                    shown.render(in: g)
+                } else { v.cacheDisplay(in: v.bounds, to: rep) }
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/desk-\(step)-\(i).png"))
             }
         }
@@ -28,7 +51,7 @@ enum Snapshotter {
         await measure("no character", 3)
         model.crew?.say(m)
         await measure("arriving", 0.8); await measure("walking", 1.2); report("walking")
-        await measure("telling", 2); report("telling"); await measure("standing", 3)
+        await measure("telling", 2); report("telling"); await measure("standing", 5)
         model.crew?.hideAll()
         try? await Task.sleep(for: .milliseconds(3500)); report("gone")
     }
@@ -88,6 +111,7 @@ enum Snapshotter {
             window.orderOut(nil)
             window.contentViewController = nil
         }
+        if filter?.contains("layers") == true { layers(dir) }
         if filter?.contains("desk") == true { await desk(model, dir) }
     }
 }
