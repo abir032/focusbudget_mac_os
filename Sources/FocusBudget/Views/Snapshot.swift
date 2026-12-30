@@ -107,6 +107,10 @@ enum Snapshotter {
         guard let v = find(StageCrewNSView.self, host.view) else { print("play: no character in the window"); return }
         func grip() -> NSPoint { w.convertPoint(toScreen: v.convert(CGPoint(x: v.figureRect.minX + 170 * 0.6, y: v.figureRect.minY + 170 * 0.07), to: nil)) }
         let start = grip()
+        // The focus ring belongs to the keyboard: not when the window opens, but after an arrow key.
+        w.makeFirstResponder(v); let opened = v.focusRingType == .none
+        if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 123) { v.keyDown(with: e) }
+        print("focus ring hidden when it opens: \(opened), shown after an arrow key: \(v.focusRingType == .default)"); await run(v, 1); w.makeFirstResponder(nil)
         v.poked(); await run(v, 0.5); photo(host.view, "click")
         for _ in 0..<3 { v.poked() }; await run(v, 0.6); photo(host.view, "four-clicks")
         for i in 0..<8 { v.stroked(i % 2 == 0 ? 4 : -4) }; await run(v, 0.6); photo(host.view, "stroke")
@@ -126,7 +130,7 @@ enum Snapshotter {
         model.update { $0.crewRange = .perch; $0.crewSize = 128; $0.onboardingDone = true }
         model.crew?.refresh(); try? await Task.sleep(for: .milliseconds(500))
         guard let d = NSApp.windows.compactMap({ $0.contentView as? TouchCrewView }).first, let p = d.window else { print("play: no character on the desktop"); board.orderOut(nil); return }
-        func words() -> String { NSApp.windows.filter { $0 is NSPanel && $0.isVisible && $0 !== p && $0 !== w && $0.contentView is NSView && $0.frame.width < 330 }.map { "a tag \(Int($0.frame.width)) x \(Int($0.frame.height))" }.joined(separator: ", ") }
+        func words() -> String { NSApp.windows.filter { $0 is NSPanel && $0.isVisible && $0.alphaValue > 0 && $0 !== p && $0 !== w && $0.contentView is NSView && $0.frame.width < 330 }.map { "a tag \(Int($0.frame.width)) x \(Int($0.frame.height))" }.joined(separator: ", ") }
         func report(_ step: String) { let r = d.convert(d.figureRect, to: nil), o = p.convertPoint(toScreen: r.origin); print("desktop \(step): feet at \(Int(o.x + r.width / 2)), \(Int(o.y + r.height * (1 - CrewArt.floor / CrewArt.frame.height))), \(d.act), sits: \(d.seated), \(words())"); photo(d, "desk-\(step)") }
         print("floor \(Int(area.minY)), window edge \(Int(board.frame.maxY)), window from \(Int(board.frame.minX)) to \(Int(board.frame.maxX))")
         report("start")
@@ -145,6 +149,8 @@ enum Snapshotter {
         await drop("thrown", NSPoint(x: area.minX + area.width * 0.12, y: area.minY + 300), CGVector(dx: 420, dy: 300))
         await drop("dizzy", NSPoint(x: area.minX + area.width * 0.2, y: area.minY + 220), shaking: true)
         model.crew?.say(CrewLines.drift(minutes: 11, app: "Xcode", tone: .neutral, now: model.now)); await run(d, 0.3)
+        let faded = NSApp.windows.filter { $0 is NSPanel && $0.isVisible && $0.alphaValue == 0 }
+        print("faded panels still open: \(faded.count), known to the window server: \(faded.filter { (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(max(0, $0.windowNumber))) as? [[String: Any]])?.first?[kCGWindowIsOnscreen as String] as? Bool == true }.count)")
         // On its way in: a click makes it say it at once.
         print("walking in, no words yet: \(words().isEmpty)"); d.poked(); await run(d, 0.5); report("reminder-clicked")
         d.poked(); await run(d, 0.3); report("reminder-clicked-again")

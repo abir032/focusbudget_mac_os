@@ -224,9 +224,16 @@ final class StageCrewNSView: TouchCrewView {
 
     override var acceptsFirstResponder: Bool { !still }
     override var canBecomeKeyView: Bool { super.canBecomeKeyView && NSApp.isFullKeyboardAccessEnabled }
+    /// Windows hand the focus to their first control when they open. The ring only shows for people who use the keyboard to get here.
+    override func becomeFirstResponder() -> Bool {
+        let e = NSApp.currentEvent
+        focusRingType = e?.type == .keyDown && e?.keyCode == 48 ? .default : .none
+        return super.becomeFirstResponder()
+    }
     override var focusRingMaskBounds: NSRect { bodyRect }
     override func drawFocusRingMask() { NSBezierPath(roundedRect: bodyRect, xRadius: 10, yRadius: 10).fill() }
     override func keyDown(with e: NSEvent) {
+        if [36, 49, 76, 123, 124].contains(e.keyCode) { focusRingType = .default }
         switch e.keyCode {
         case 36, 49, 76: poked()
         case 123, 124: step(e.keyCode == 124 ? 1 : -1)
