@@ -39,6 +39,7 @@ Newest first. Version numbers follow the design package.
 - Choose which apps go on counting while you are idle, in Settings, Budget, or from an app's menu in Apps & Sites.
 - An export can cover chosen days, and can leave out the single activities.
 - The movement in the activity corner plays twice when the window comes to the front, then the character rests. Point at it to see it again.
+- The character wears headphones during a meeting, or during a Meeting or Call block.
 - Settings, General: save one of four matching wallpapers. The app never changes the wallpaper itself.
 - You can play with the character inside the app too: click it, stroke its hair, pick it up, shake it and drop it. Beside the pier it falls into the water and climbs out again.
 - Carried, it swings from its hand. Let go, it flies on a little, falls with its arms up and bends its knees once.

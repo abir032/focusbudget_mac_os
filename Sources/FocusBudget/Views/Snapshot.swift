@@ -19,7 +19,7 @@ enum Snapshotter {
             let v = CrewNSView(frame: CGRect(x: 0, y: 0, width: 190, height: 190))
             window.contentView = v
             v.look = looks[i % looks.count]; v.facingRight = i % 5 == 0
-            if i % 4 == 0 { v.worn = Set(Shop.items.map(\.id)) }
+            if i % 4 == 0 { v.worn = Set(Shop.items.map(\.id)) } else if i % 2 == 0 || i < 5 { v.worn = ["headphones"] }
             // From a still picture to a moving figure, as when it is chosen in a list. Nothing may stay behind.
             v.still = true; v.display(); v.still = false; v.displayIfNeeded()
             let r = v.compare(act)

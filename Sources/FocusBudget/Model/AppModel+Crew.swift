@@ -70,8 +70,7 @@ extension AppModel {
     func crewFacts() -> CrewFacts {
         let any = CGEventType(rawValue: ~0)!
         let typed = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any)
-        let (_, meetings) = calendarWindows()
-        let inMeeting = meetings.contains { $0.interval.contains(now) }
+        let inMeeting = calendarMeeting
         return CrewFacts(now: now, dayKey: dayKey, crewOn: settings.crewOn, range: settings.crewRange, topics: Set(settings.crewTopics),
                          mayAppear: !crewHidden && !DeskSurfaces.fullScreenAppInFront && !inMeeting && !Power.saving
                             && (activeBlock == nil || director.queue.first?.kind == .blockDone),
@@ -155,8 +154,13 @@ extension AppModel {
         }
     }
 
-    /// Follows what you are doing: laptop while you focus, away with a bag in a block, asleep after hours (CH7).
+    private var calendarMeeting: Bool { calendarWindows().meetings.contains { $0.interval.contains(now) } }
+    /// A meeting in the calendar, or a Meeting or Call block. Another block means you are somewhere else.
+    var inMeeting: Bool { activeBlock.map { ["meeting", "call"].contains($0.templateID) } ?? calendarMeeting }
+
+    /// Follows what you are doing: laptop while you focus, headphones in a meeting, away with a bag in a block, asleep after hours (CH7).
     var crewAlongside: CrewAct {
+        if inMeeting { return .gesture(.sit) }
         if let b = activeBlock { return .gesture(b.templateID == "walk" ? .walk : .bag) }
         if status == .paused { return .gesture(.sit) }
         if settings.workHours.endMinute > 0, now > workEnd.addingTimeInterval(3600) || now < workStart.addingTimeInterval(-3600) { return .gesture(.sleep) }

@@ -383,7 +383,10 @@ enum CrewDrawing {
 
 extension AppModel {
     /// Bought items it wears. Only while the playful layer is on.
-    var wornItems: Set<String> { playfulOn ? Set(Shop.items.filter { equipped($0.id) }.map(\.id)) : [] }
+    var wornItems: Set<String> {
+        let own = playfulOn ? Set(Shop.items.filter { equipped($0.id) }.map(\.id)) : []
+        return inMeeting ? own.union(["headphones"]) : own
+    }
 }
 
 /// The wooden pier. Night has its own planks.

@@ -449,6 +449,14 @@ struct CrewArt {
             stroke("M74 34C90 30 104 20 112 8M127 36C112 32 98 22 88 9M84 40C96 30 112 18 124 18", Self.ink, 1.8, 0.45)
         }
         if look.hearingAid { d("M127 52q7 1 6 9q-1 5-5 6q3-7-1-15Z", fill: c(0xD6CAB4), line: true, width: 2); circle(126, 64, 2.4, c(0xD6CAB4), width: 1.6) }
+        // Headphones go where a hat would sit, so the hat comes off for the meeting.
+        if worn.contains("headphones") {
+            let top: CGFloat = look.style == .turban ? 3 : look.style == .hijab ? 9 : 14
+            let band = "M69 56C65 \(f(top + 12)) 80 \(f(top)) 100 \(f(top))C120 \(f(top)) 135 \(f(top + 12)) 131 56"
+            stroke(band, Self.ink, 9.5); stroke(band, c(0xD6CAB4), 4.5)
+            for x in [61.5, 125.5] as [CGFloat] { box(x, 48, 13, 25, 6, c(0xD6CAB4)); box(x + (x < 100 ? 8 : 0), 51, 5, 19, 2.5, Self.ink, line: false) }
+            return
+        }
         if worn.contains("knit-hat") {
             circle(100, 1, 8, c(0xF3F1EC))
             d("M68 38C66 12 82 4 100 4C118 4 134 12 132 38Z", fill: c(0xB9796A), line: true)
