@@ -1,350 +1,367 @@
 import SwiftUI
-import Charts
 import FBCore
 
-/// Dashboard, Week (UI guideline 9.4): stacked daily bars, distraction against budget, a column of facts and insights.
+enum WeekMeasure: String, CaseIterable, Identifiable {
+    case distracting = "Distracting", productive = "Productive", score = "Focus Score", longest = "Longest stretch"
+    var id: String { rawValue }
+
+    func value(_ s: DaySummary) -> Double {
+        switch self {
+        case .distracting: s.distracting
+        case .productive: s.productive
+        case .score: Double(s.focusScore ?? 0)
+        case .longest: s.longestFocus
+        }
+    }
+    func text(_ s: DaySummary) -> String {
+        guard s.tracked > 0 else { return "–" }
+        return self == .score ? (s.focusScore.map(String.init) ?? "–") : FBFormat.short(value(s))
+    }
+}
+
+/// Week (UI guideline 9.4): one hero, one measure at a time, last week as an outline behind.
 struct WeekView: View {
     @Environment(AppModel.self) private var model
     let date: Date
     var onOpenDay: (Date) -> Void
-    @State private var showTable = false
+    @State private var measure = WeekMeasure.distracting
+    @State private var table = false
+    @State private var review = false
 
     var body: some View {
         let w = model.weekData(containing: date)
-        GeometryReader { geo in
-            ScrollView {
-                let layout = geo.size.width > 1000 ? AnyLayout(HStackLayout(alignment: .top, spacing: 44)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 30))
-                layout {
-                    VStack(alignment: .leading, spacing: 26) {
-                        headline(w)
-                        if showTable { weekTable(w) } else {
-                            timeChart(w)
-                            budgetChart(w)
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                    aside(w).frame(width: geo.size.width > 1000 ? 250 : nil, alignment: .leading)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .bottom, spacing: 32) {
+                    hero(w).frame(maxWidth: 480, alignment: .leading)
+                    Spacer(minLength: 0)
+                    VStack(spacing: 2) {
+                        ForEach(WeekMeasure.allCases) { m in LiveRow(label: m.rawValue, value: total(w, m), selected: measure == m) { measure = m } }
+                    }.frame(minWidth: 220, maxWidth: 290)
                 }
-                .padding(.horizontal, 32).padding(.vertical, 24)
-            }
-            .scrollEdgeEffectStyle(.soft, for: .top)
-        }
-    }
-
-    private func overDays(_ w: WeekData) -> [DaySummary] { w.days.filter { $0.tracked > 600 && $0.overBudget } }
-
-    private func headline(_ w: WeekData) -> some View {
-        let over = overDays(w)
-        let names = over.map { dayName($0, long: true) }
-        return VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text(w.daysWithData == 0 ? "No tracked days this week" : "You went over budget on \(over.count) of \(w.daysWithData) days").font(.title3.weight(.semibold))
-                Spacer()
-                Toggle("Show as table", isOn: $showTable).toggleStyle(.button).controlSize(.small)
-            }
-            if !names.isEmpty {
-                Text(names.joined(separator: " and ") + ".").foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    /// Noon of the calendar date, which is where a one-day mark is centred in a chart.
-    private func dayDate(_ s: DaySummary) -> Date {
-        let cal = model.dayCal.calendar
-        let start = model.dayCal.dayStart(forKey: s.dayKey) ?? Date()
-        return cal.startOfDay(for: start).addingTimeInterval(12 * 3600)
-    }
-    private func dayName(_ s: DaySummary, long: Bool) -> String {
-        let f = DateFormatter(); f.dateFormat = long ? "EEEE" : "EEE d"; return f.string(from: dayDate(s))
-    }
-
-    private struct Bar: Identifiable { var id: String; var day: Date; var category: ActivityCategory; var hours: Double }
-
-    private func timeChart(_ w: WeekData) -> some View {
-        let bars = w.days.flatMap { d -> [Bar] in
-            [Bar(id: d.dayKey + "p", day: dayDate(d), category: .productive, hours: d.productive / 3600),
-             Bar(id: d.dayKey + "d", day: dayDate(d), category: .distracting, hours: d.distracting / 3600)]
-        }
-        let today = model.dayCal.dayKey(for: model.now)
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Tracked time per day").font(.headline)
-                Spacer()
-                ForEach([ActivityCategory.productive, .distracting]) { c in
-                    HStack(spacing: 6) { CategorySwatch(category: c); Image(systemName: c.symbol).font(.system(size: 11)); Text(c.label) }.font(.callout)
-                }
-            }
-            Chart {
-                ForEach(bars) { b in
-                    BarMark(x: .value("Day", b.day, unit: .day), y: .value("Hours", b.hours), width: .fixed(38))
-                        .foregroundStyle(by: .value("Category", b.category.label))
-                        .cornerRadius(b.category == .distracting ? 4 : 0)
-                }
-                if let t = w.days.first(where: { $0.dayKey == today }) {
-                    RectangleMark(x: .value("Day", dayDate(t), unit: .day), yStart: .value("a", 0), yEnd: .value("b", max(0.5, (t.productive + t.distracting) / 3600)), width: .fixed(46))
-                        .foregroundStyle(.clear)
-                        .annotation(position: .overlay) { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: 2) }
-                }
-            }
-            .chartForegroundStyleScale(domain: [ActivityCategory.productive.label, ActivityCategory.distracting.label],
-                                       range: [FB.Data.productive, FB.Data.distracting])
-            .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 5)) { v in
-                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5)).foregroundStyle(Color.primary.opacity(0.15))
-                AxisValueLabel { if let h = v.as(Double.self) { Text(h == 0 ? "0" : "\(Int(h))h") } }
-            } }
-            .chartXAxis { AxisMarks(values: .stride(by: .day)) { _ in AxisValueLabel(format: .dateTime.weekday(.abbreviated).day(), centered: true) } }
-            .chartLegend(.hidden)
-            .chartOverlay { proxy in
-                GeometryReader { _ in
-                    Rectangle().fill(.clear).contentShape(Rectangle())
-                        .onTapGesture { location in
-                            if let d: Date = proxy.value(atX: location.x) { onOpenDay(d) }
-                        }
-                }
-            }
-            .frame(height: 220)
-            .accessibilityLabel("Stacked bars of productive and distracting hours for each day of the week")
-            .accessibilityValue(w.days.map { "\(dayName($0, long: true)): \(FBFormat.spoken($0.productive)) productive, \(FBFormat.spoken($0.distracting)) distracting" }.joined(separator: ". "))
-        }
-    }
-
-    private func budgetChart(_ w: WeekData) -> some View {
-        let maxMin = max(100, (w.days.map { max($0.distracting, Double($0.budgetMin) * 60) }.max() ?? 0) / 60 * 1.15)
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Distraction against budget").font(.headline)
-                Spacer()
-                HStack(spacing: 6) {
-                    Rectangle().stroke(style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])).frame(width: 16, height: 1)
-                    Text("Budget: \(model.settings.weekdayBudgetMin)m weekdays, \(model.settings.weekendBudgetMin)m weekend")
-                }.font(.callout).foregroundStyle(.secondary)
-            }
-            Chart {
-                ForEach(w.days) { d in
-                    BarMark(x: .value("Day", dayDate(d), unit: .day), y: .value("Minutes", d.distracting / 60), width: .fixed(38))
-                        .foregroundStyle(FB.Data.distracting).cornerRadius(4)
-                        .annotation(position: .top, spacing: 3) {
-                            if d.tracked > 600, d.overBudget {
-                                Text("+\(Int((d.distracting - d.budgetSec) / 60))m").font(.system(size: 12, weight: .semibold))
-                            }
-                        }
-                    if d.budgetMin > 0 {
-                        RuleMark(xStart: .value("s", dayDate(d).addingTimeInterval(-0.42 * 86_400)), xEnd: .value("e", dayDate(d).addingTimeInterval(0.42 * 86_400)),
-                                 y: .value("Budget", d.budgetMin))
-                            .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3])).foregroundStyle(Color.secondary)
+                Group {
+                    if table { weekTable(w) } else {
+                        WeekBars(week: w, previous: w.previousDays, measure: measure, dayDate: dayDate, onOpenDay: onOpenDay)
                     }
+                }.padding(.top, table ? 28 : 52)
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(sentence(w))
+                        if measure == .distracting {
+                            Text("The heavy line is that day’s budget: \(model.settings.weekdayBudgetMin) minutes on weekdays, \(model.settings.weekendBudgetMin) at weekends.").foregroundStyle(FB.Ink.ink2)
+                        }
+                    }.fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 6) {
+                        if !table {
+                            HStack(spacing: 8) {
+                                UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3).stroke(FB.Ink.stone, lineWidth: 1.5).frame(width: 14, height: 10)
+                                Text("Week before").foregroundStyle(FB.Ink.ink2)
+                            }.accessibilityElement(children: .combine)
+                        }
+                        TableToggle(on: $table)
+                    }
+                }.padding(.top, 14)
+                if w.daysWithData > 0 {
+                    Button("Read the weekly review") { review = true }.buttonStyle(.inkLink).padding(.top, 18)
                 }
             }
-            .chartYScale(domain: 0...maxMin)
-            .chartYAxis { AxisMarks(position: .leading, values: [0, 50, 100]) { v in AxisValueLabel { if let m = v.as(Int.self) { Text(m == 0 ? "0" : "\(m)m") } } } }
-            .chartXAxis { AxisMarks(values: .stride(by: .day)) { _ in AxisValueLabel(format: .dateTime.weekday(.abbreviated).day(), centered: true) } }
-            .frame(height: 140)
-            .accessibilityLabel("Distracting minutes per day against the daily budget")
-            .accessibilityValue(overDays(w).map { "\(dayName($0, long: true)) was \(Int(($0.distracting - $0.budgetSec) / 60)) minutes over" }.joined(separator: ". "))
+            .padding(.horizontal, 32).padding(.top, 36).padding(.bottom, 24)
+        }
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .sheet(isPresented: $review) { WeeklyReview(week: w) }
+        .onChange(of: model.openReviewRequest, initial: true) { _, on in if on { review = true; model.openReviewRequest = false } }
+    }
+
+    @ViewBuilder private func hero(_ w: WeekData) -> some View {
+        switch measure {
+        case .distracting:
+            Hero(number: "\(w.daysUnderBudget)", title: w.daysUnderBudget == 1 ? "day inside your budget" : "days inside your budget", detail: w.daysWithData == 0 ? "nothing tracked yet" : "out of \(w.daysWithData)")
+        case .productive:
+            Hero(number: "\(Int(w.productive / 3600))", title: "productive hours", detail: "week before \(FBFormat.short(w.previousProductive))")
+        case .score:
+            Hero(number: w.score.map(String.init) ?? "–", title: "Focus Score", detail: w.previousScore.map { "week before \($0)" } ?? "no earlier week")
+        case .longest:
+            Hero(number: "\(Int(w.longestStretch / 60))", title: "minutes, your longest stretch",
+                 detail: w.days.max { $0.longestFocus < $1.longestFocus }.flatMap { $0.longestFocus > 0 ? "on \(name($0, "EEEE"))" : nil } ?? "none yet")
         }
     }
+
+    private func total(_ w: WeekData, _ m: WeekMeasure) -> String {
+        switch m {
+        case .distracting: FBFormat.short(w.distracting)
+        case .productive: FBFormat.short(w.productive)
+        case .score: w.score.map(String.init) ?? "–"
+        case .longest: FBFormat.short(w.longestStretch)
+        }
+    }
+
+    private func sentence(_ w: WeekData) -> String {
+        guard w.daysWithData > 0 else { return "Use your Mac for a bit and check back." }
+        let before = w.previousDays.contains { $0.tracked > 600 }
+        switch measure {
+        case .distracting:
+            let over = w.days.filter { $0.tracked > 600 && $0.overBudget }.map { name($0, "EEEE") }
+            let first = over.isEmpty ? "No day went over." : "\(ChartWords.list(over)) went over."
+            return before ? "\(first) In total, \(lower(ChartWords.change(w.distracting, from: w.previousDistracting, than: "the week before")))." : first
+        case .productive:
+            let best = w.days.max { $0.productive < $1.productive }!
+            return "\(name(best, "EEEE")) had the most, \(FBFormat.short(best.productive))." + (before ? " In total, \(lower(ChartWords.change(w.productive, from: w.previousProductive, than: "the week before")))." : "")
+        case .score:
+            return w.bestDay.map { "\(name($0, "EEEE")) was the most focused day, at \($0.focusScore ?? 0)." } ?? "Not enough data yet."
+        case .longest:
+            let n = w.days.filter { $0.longestFocus >= 3600 }.count
+            return n == 0 ? "No stretch reached an hour." : "\(n) \(n == 1 ? "day" : "days") had a stretch of an hour or more."
+        }
+    }
+    private func lower(_ s: String) -> String { s.prefix(1).lowercased() + s.dropFirst() }
+
+    private func dayDate(_ s: DaySummary) -> Date { (model.dayCal.dayStart(forKey: s.dayKey) ?? model.now).addingTimeInterval(8 * 3600) }
+    private func name(_ s: DaySummary, _ format: String) -> String { let f = DateFormatter(); f.dateFormat = format; return f.string(from: dayDate(s)) }
 
     private func weekTable(_ w: WeekData) -> some View {
-        VStack(spacing: 0) {
-            HStack { Text("Day").frame(width: 90, alignment: .leading); Text("Productive").frame(width: 90, alignment: .trailing); Text("Distracting").frame(width: 90, alignment: .trailing); Text("Budget").frame(width: 70, alignment: .trailing); Text("Score").frame(width: 60, alignment: .trailing); Spacer() }
-                .font(.callout).foregroundStyle(.secondary).padding(.vertical, 4)
-            Hairline()
-            ForEach(w.days) { d in
-                HStack {
-                    Text(dayName(d, long: false)).frame(width: 90, alignment: .leading)
-                    Text(FBFormat.short(d.productive)).frame(width: 90, alignment: .trailing)
-                    Text(FBFormat.short(d.distracting)).frame(width: 90, alignment: .trailing)
-                    Text("\(d.budgetMin)m").frame(width: 70, alignment: .trailing)
-                    Text(d.focusScore.map(String.init) ?? "—").frame(width: 60, alignment: .trailing)
-                    Spacer()
-                }.monospacedDigit().padding(.vertical, 5)
-                Hairline()
-            }
-        }
-    }
-
-    private func aside(_ w: WeekData) -> some View {
-        VStack(alignment: .leading, spacing: 22) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Weekly Focus Score").foregroundStyle(.secondary)
-                Text(w.score.map(String.init) ?? "—").font(.hero(56)).tracking(-1.5)
-                Text(scoreDelta(w)).foregroundStyle(.secondary)
-            }
-            .accessibilityElement(children: .combine)
-            VStack(spacing: 0) {
-                FactRow(label: "Productive", value: FBFormat.short(w.productive)); Hairline()
-                FactRow(label: "Distracting", value: FBFormat.short(w.distracting)); Hairline()
-                FactRow(label: "Days under budget", value: "\(w.daysUnderBudget) of \(w.daysWithData)"); Hairline()
-                FactRow(label: "Best focus day", value: w.bestDay.map { dayName($0, long: true) } ?? "—"); Hairline()
-                FactRow(label: "Longest stretch", value: FBFormat.short(w.longestStretch)); Hairline()
-            }
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Insights").font(.headline)
-                ForEach(model.weeklyInsights(w)) { i in Text(i.text).frame(maxWidth: 300, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
-                if let best = bestHours(w) { Text(best).frame(maxWidth: 300, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
-                if w.daysWithData == 0 { Text("Not enough data yet. Use your Mac for a bit and check back.").foregroundStyle(.secondary) }
-            }
-        }
-    }
-
-    private func scoreDelta(_ w: WeekData) -> String {
-        guard let s = w.score else { return "Not enough data yet" }
-        guard let p = w.previousScore else { return "No earlier week to compare" }
-        let d = s - p
-        return d == 0 ? "Same as the week before" : "\(d > 0 ? "Up" : "Down") \(abs(d)) from the week before"
-    }
-
-    /// "You focus best between 09:00 and 11:30 on weekdays." from the hour buckets of the week.
-    private func bestHours(_ w: WeekData) -> String? {
-        let slices = model.store.slices(from: w.interval.start, to: w.interval.end)
-        let cal = model.dayCal.calendar
-        var byHour: [Int: (p: Double, d: Double)] = [:]
-        for b in Aggregator.hourBuckets(slices, calendar: cal) {
-            let h = cal.component(.hour, from: b.hourStart)
-            var e = byHour[h] ?? (0, 0); e.p += b.productive; e.d += b.distracting; byHour[h] = e
-        }
-        let ranked = byHour.filter { $0.value.p + $0.value.d > 1800 }.mapValues { $0.p / ($0.p + $0.d) }
-        guard let top = ranked.max(by: { $0.value < $1.value })?.key else { return nil }
-        var lo = top, hi = top
-        while let r = ranked[lo - 1], r >= (ranked[top] ?? 1) - 0.08 { lo -= 1 }
-        while let r = ranked[hi + 1], r >= (ranked[top] ?? 1) - 0.08 { hi += 1 }
-        return "You focus best between \(String(format: "%02d:00", lo)) and \(String(format: "%02d:00", hi + 1))."
+        PaperTable(columns: ["Day", "Distracting", "Budget", "Productive", "Focus Score", "Longest stretch"],
+                   rows: w.days.map { d in
+                       [name(d, "EEE d"), WeekMeasure.distracting.text(d), "\(d.budgetMin) min", WeekMeasure.productive.text(d), WeekMeasure.score.text(d), WeekMeasure.longest.text(d)]
+                   })
     }
 }
 
-// MARK: - Month (Pro): calendar heatmap, one-hue ramp (guideline 5.5)
+/// Seven bars from one baseline, with the week before as an outline behind each.
+struct WeekBars: View {
+    let week: WeekData
+    let previous: [DaySummary]
+    let measure: WeekMeasure
+    let dayDate: (DaySummary) -> Date
+    let onOpenDay: (Date) -> Void
+
+    private var top: Double {
+        let all = (week.days + previous).map { measure.value($0) } + (measure == .distracting ? week.days.map(\.budgetSec) : [])
+        return measure == .score ? 100 : max(all.max() ?? 0, 1800) * 1.05
+    }
+
+    var body: some View {
+        GeometryReader { g in
+            let slot = g.size.width / 7
+            ZStack(alignment: .topLeading) {
+                Canvas { ctx, size in draw(ctx, size) }
+                ForEach(Array(week.days.enumerated()), id: \.offset) { i, d in
+                    Button { onOpenDay(dayDate(d)) } label: { Color.clear.contentShape(Rectangle()) }
+                        .buttonStyle(.plain).frame(width: slot, height: g.size.height).offset(x: slot * CGFloat(i))
+                        .help("\(label(d)): \(measure.text(d))").disabled(d.tracked == 0)
+                        .accessibilityLabel("\(label(d)), \(measure.rawValue), \(measure.text(d))\(measure == .distracting && d.overBudget ? ", over budget" : "")")
+                        .accessibilityHint("Opens the day")
+                }
+            }
+        }
+        .frame(height: 300)
+    }
+
+    private func label(_ d: DaySummary) -> String { let f = DateFormatter(); f.dateFormat = "EEE d"; return f.string(from: dayDate(d)) }
+
+    private func draw(_ ctx: GraphicsContext, _ size: CGSize) {
+        let slot = size.width / 7, base: CGFloat = 250, width = min(40, slot * 0.6)
+        func y(_ v: Double) -> CGFloat { base - (base - 10) * v / top }
+        func bar(_ x: CGFloat, _ v: Double) -> Path {
+            Path(roundedRect: CGRect(x: x, y: y(v), width: width, height: base - y(v)), cornerRadii: RectangleCornerRadii(topLeading: 3, topTrailing: 3))
+        }
+        for (i, d) in week.days.enumerated() {
+            let mid = slot * (CGFloat(i) + 0.5), v = measure.value(d)
+            if previous.indices.contains(i), measure.value(previous[i]) > 0 { ctx.stroke(bar(mid - width / 2 - 14, measure.value(previous[i])), with: .color(FB.Ink.stone), lineWidth: 1.5) }
+            if v > 0 {
+                let p = bar(mid - width / 2, v)
+                ctx.fill(p, with: .color(FB.Ink.paper))
+                ctx.fillCategory(p, measure == .distracting ? .distracting : .productive)
+            }
+            if measure == .distracting, d.budgetMin > 0 { ctx.fill(Path(CGRect(x: mid - width / 2 - 20, y: y(d.budgetSec) - 1, width: width + 34, height: 2)), with: .color(FB.Ink.ink)) }
+            ctx.fill(Path(CGRect(x: mid - 0.5, y: base + 4, width: 1, height: 5)), with: .color(FB.Ink.stone))
+            ctx.draw(Text(label(d)).font(.system(size: 12)).foregroundStyle(FB.Ink.ink2), at: CGPoint(x: mid, y: 272))
+            ctx.draw(Text(measure.text(d)).font(.system(size: 12, weight: .semibold).monospacedDigit()).foregroundStyle(FB.Ink.ink), at: CGPoint(x: mid, y: 290))
+        }
+        ctx.fill(Path(CGRect(x: 0, y: base, width: size.width, height: 1)), with: .color(FB.Ink.ink))
+    }
+}
+
+// MARK: - Weekly review (spec I6)
+
+struct WeeklyReview: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let week: WeekData
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(title).font(.system(size: 17, weight: .semibold))
+                Spacer()
+                Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 28, height: 28).contentShape(Rectangle()) }.buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("Close")
+            }
+            Hero(number: week.score.map(String.init) ?? "–", title: "Focus Score", detail: scoreChange).padding(.top, 24).padding(.bottom, 26)
+            pair("Productive", week.productive, week.previousProductive, scale: max(week.productive, week.previousProductive))
+            pair("Distracting", week.distracting, week.previousDistracting, scale: max(week.distracting, week.previousDistracting) * 1.6)
+            pair("Longest stretch", week.longestStretch, week.previousLongest, scale: max(week.longestStretch, week.previousLongest) * 1.6)
+            Text("Solid is this week. The outline is the week before.").foregroundStyle(FB.Ink.ink2).padding(.top, 14)
+            if let tip {
+                Text("One thing to try").font(.system(size: 15, weight: .semibold)).padding(.top, 24)
+                Text(tip.text).font(.system(size: 15)).fixedSize(horizontal: false, vertical: true).padding(.top, 3)
+            }
+            Spacer(minLength: 28)
+            HStack(spacing: 10) {
+                Spacer()
+                Button(tip == nil ? "Close" : "Not this week") { dismiss() }.buttonStyle(.outline(height: 36))
+                if let tip, model.isPro { Button("Set a \(tip.minutes)-minute cap") { model.setCap(tip.key, minutes: tip.minutes); dismiss() }.buttonStyle(.ink(height: 36)).keyboardShortcut(.defaultAction) }
+            }
+        }
+        .padding(28).frame(width: 520).frame(minHeight: 600)
+        .foregroundStyle(FB.Ink.ink).background(FB.Ink.paper)
+    }
+
+    private var title: String {
+        let f = DateFormatter(); f.dateFormat = "d MMMM"
+        return "Your week, \(f.string(from: week.interval.start)) to \(f.string(from: week.interval.end.addingTimeInterval(-6 * 3600)))"
+    }
+    private var scoreChange: String {
+        guard let s = week.score, let p = week.previousScore else { return "no earlier week to compare" }
+        return s == p ? "same as the week before" : "\(abs(s - p)) \(s > p ? "more" : "less") than the week before"
+    }
+
+    private func pair(_ label: String, _ now: TimeInterval, _ before: TimeInterval, scale: TimeInterval) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack { Text(label); Spacer(); Text(FBFormat.short(now)).fontWeight(.semibold).monospacedDigit() }.padding(.bottom, 4)
+            GeometryReader { g in
+                VStack(alignment: .leading, spacing: 3) {
+                    Capsule().fill(FB.Ink.ink).frame(width: max(8, g.size.width * now / max(1, scale)), height: 8)
+                    Capsule().strokeBorder(FB.Ink.stone, lineWidth: 1.5).frame(width: max(8, g.size.width * before / max(1, scale)), height: 8)
+                }
+            }.frame(height: 20)
+            Hairline().padding(.top, 8)
+        }
+        .padding(.bottom, 12)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(label), \(FBFormat.spoken(now)), \(ChartWords.change(now, from: before, than: "the week before"))")
+    }
+
+    /// The longest distracting item of the week, with a cap a little under its worst day.
+    private var tip: (text: String, key: String, minutes: Int)? {
+        var totals: [String: TimeInterval] = [:], worst: [String: (sec: TimeInterval, day: DaySummary)] = [:]
+        for d in week.days { for i in d.topItems where i.category == .distracting {
+            totals[i.key, default: 0] += i.seconds
+            if i.seconds > worst[i.key]?.sec ?? 0 { worst[i.key] = (i.seconds, d) }
+        } }
+        guard let top = totals.max(by: { $0.value < $1.value })?.key, let w = worst[top], w.sec >= 20 * 60, model.settings.appCaps[top] == nil else { return nil }
+        let cap = max(10, Int(w.sec * 0.7 / 300) * 5), saved = Int(w.sec / 60) - cap
+        let f = DateFormatter(); f.dateFormat = "EEEE"
+        let day = f.string(from: (model.dayCal.dayStart(forKey: w.day.dayKey) ?? model.now).addingTimeInterval(8 * 3600))
+        return ("\(Insights.prettyName(top)) took the most distracting time. A \(cap)-minute cap would have saved \(saved) minutes on \(day).", top, cap)
+    }
+}
+
+// MARK: - Month (Pro): a capsule for each day, filled to its score (guideline 5.5)
 
 struct MonthView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.live) private var live
     let date: Date
     var onOpenDay: (Date) -> Void
-    @State private var showTable = false
+    @State private var table = false
+    @State private var picked: Int?
 
     var body: some View {
-        if !model.isPro {
-            LockedScreen(feature: .monthView)
-        } else {
-            content
-        }
+        if model.isPro { content } else { LockedScreen(feature: .monthView) }
     }
 
     private var content: some View {
-        let days = model.monthDays(containing: date)
-        let cal = model.dayCal.calendar
-        let month = cal.dateInterval(of: .month, for: date)
-        let first = month?.start ?? date
+        let days = model.monthDays(containing: date), cal = model.dayCal.calendar
+        let first = cal.dateInterval(of: .month, for: date)?.start ?? date
         let lead = (cal.component(.weekday, from: first) - cal.firstWeekday + 7) % 7
-        let scored = days.compactMap { $0?.focusScore }
-        let avg = scored.isEmpty ? nil : scored.reduce(0, +) / scored.count
-        let under = days.compactMap { $0 }.filter { $0.tracked > 600 && !$0.overBudget }.count
-        let tracked = days.compactMap { $0 }.filter { $0.tracked > 600 }.count
+        let real = days.compactMap { $0 }.filter { $0.tracked > 600 }
+        let scores = real.compactMap(\.focusScore), average = scores.isEmpty ? nil : scores.reduce(0, +) / scores.count
+        let choice = picked.flatMap { days.indices.contains($0 - 1) && days[$0 - 1] != nil ? $0 : nil } ?? days.lastIndex { $0 != nil }.map { $0 + 1 }
         return ScrollView {
-            HStack(alignment: .top, spacing: 44) {
+            HStack(alignment: .top, spacing: 42) {
                 VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        Text(avg.map { "Your average Focus Score was \($0)" } ?? "No tracked days this month").font(.title3.weight(.semibold))
-                        Spacer()
-                        Toggle("Show as table", isOn: $showTable).toggleStyle(.button).controlSize(.small)
-                    }
-                    if showTable { table(days) } else {
-                        Grid(horizontalSpacing: 6, verticalSpacing: 6) {
-                            GridRow {
-                                ForEach(0..<7, id: \.self) { i in
-                                    Text(cal.shortStandaloneWeekdaySymbols[(cal.firstWeekday - 1 + i) % 7]).font(.callout).foregroundStyle(.secondary)
-                                        .frame(maxWidth: .infinity)
-                                }
+                    if table {
+                        PaperTable(columns: ["Day", "Focus Score", "Productive", "Distracting"],
+                                   rows: days.enumerated().compactMap { i, d in d.map { ["\(i + 1)", $0.focusScore.map(String.init) ?? "–", FBFormat.short($0.productive), FBFormat.short($0.distracting)] } })
+                    } else {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 62), spacing: 8, alignment: .leading), count: 7), alignment: .leading, spacing: 6) {
+                            ForEach(0..<7, id: \.self) { i in
+                                Text(cal.shortStandaloneWeekdaySymbols[(cal.firstWeekday - 1 + i) % 7]).foregroundStyle(FB.Ink.ink2).padding(.leading, 9)
                             }
-                            ForEach(0..<weeks(lead, days.count), id: \.self) { w in
-                                GridRow {
-                                    ForEach(0..<7, id: \.self) { c in
-                                        let idx = w * 7 + c - lead
-                                        if idx >= 0 && idx < days.count { cell(idx + 1, days[idx], first) } else { Color.clear.frame(height: 56) }
-                                    }
-                                }
-                            }
+                            ForEach(0..<lead, id: \.self) { i in Color.clear.frame(height: 78).id("lead\(i)") }
+                            ForEach(Array(days.enumerated()), id: \.offset) { i, d in cell(i + 1, d, ring: choice == i + 1) }
                         }
-                        legend
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(steadiest(days, lead: lead, first: first))
+                            Text("Each capsule is a day, filled to its Focus Score. The ring marks the day you picked.").foregroundStyle(FB.Ink.ink2)
+                        }.fixedSize(horizontal: false, vertical: true)
+                        Spacer(); TableToggle(on: $table)
+                    }
+                }.frame(maxWidth: 620)
+                Spacer(minLength: 0)
                 VStack(alignment: .leading, spacing: 0) {
-                    FactRow(label: "Average score", value: avg.map(String.init) ?? "—"); Hairline()
-                    FactRow(label: "Days under budget", value: "\(under) of \(tracked)"); Hairline()
-                    FactRow(label: "Productive", value: FBFormat.short(days.compactMap { $0?.productive }.reduce(0, +))); Hairline()
-                    FactRow(label: "Distracting", value: FBFormat.short(days.compactMap { $0?.distracting }.reduce(0, +))); Hairline()
-                    FactRow(label: "Best streak", value: "\(model.streak.best) days"); Hairline()
-                }.frame(width: 250)
+                    Hero(number: average.map(String.init) ?? "–", title: "average", detail: "Focus Score", size: 72).padding(.bottom, 26)
+                    let inside = real.filter { !$0.overBudget }.count
+                    FactRow(label: "Inside budget", value: "\(inside) \(inside == 1 ? "day" : "days")")
+                    FactRow(label: "Longest stretch", value: FBFormat.short(real.map(\.longestFocus).max() ?? 0))
+                    if let choice, let d = cal.date(byAdding: .day, value: choice - 1, to: first) {
+                        FactRow(label: "Picked", value: format(d, "EEE d"), last: true)
+                        Button("Open \(format(d, "EEEE d"))") { onOpenDay(d.addingTimeInterval(12 * 3600)) }.buttonStyle(.inkLink).fontWeight(.medium).padding(.top, 10)
+                    }
+                }.frame(width: 190)
             }
-            .padding(.horizontal, 32).padding(.vertical, 24)
+            .padding(.horizontal, 32).padding(.top, 30).padding(.bottom, 24)
         }
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .onChange(of: date) { picked = nil }
     }
 
-    private func weeks(_ lead: Int, _ n: Int) -> Int { (lead + n + 6) / 7 }
+    private func format(_ d: Date, _ s: String) -> String { let f = DateFormatter(); f.dateFormat = s; return f.string(from: d) }
 
-    private func cell(_ day: Int, _ s: DaySummary?, _ first: Date) -> some View {
-        let d = model.dayCal.calendar.date(byAdding: .day, value: day - 1, to: first) ?? first
-        return Button { onOpenDay(d) } label: {
-            ZStack {
-                if let score = s?.focusScore {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Heat.color(score))
-                } else {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.05))
-                        .overlay { Hatch().clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous)) }
-                }
-                Text("\(day)").font(.system(size: 12, weight: .medium)).monospacedDigit()
-                    .foregroundStyle(s?.focusScore.map { Heat.text($0) } ?? Color.secondary)
+    private func cell(_ day: Int, _ s: DaySummary?, ring: Bool) -> some View {
+        Button { picked = day } label: {
+            HStack(spacing: 9) {
+                ScoreCapsule(score: s?.focusScore)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("\(day)").font(.system(size: 12)).foregroundStyle(FB.Ink.ink2)
+                    Text(s?.focusScore.map(String.init) ?? " ").font(.system(size: 15, weight: .semibold))
+                }.monospacedDigit()
             }
-            .frame(height: 56)
+            .padding(.horizontal, 8).frame(height: 78)
+            .overlay { if ring { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(live.mark, lineWidth: 2) } }
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .help(s.flatMap { sum in sum.focusScore.map { "Score \($0), \(FBFormat.short(sum.productive)) productive, \(FBFormat.short(sum.distracting)) distracting" } } ?? "No data")
-        .accessibilityLabel("Day \(day)")
-        .accessibilityValue(s?.focusScore.map { "Focus Score \($0)" } ?? "No data")
+        .buttonStyle(.plain).disabled(s == nil)
+        .help(s.map { "\(FBFormat.short($0.productive)) productive, \(FBFormat.short($0.distracting)) distracting" } ?? "Nothing tracked")
+        .accessibilityLabel("Day \(day), \(s?.focusScore.map { "Focus Score \($0), \(FBFormat.spoken(s?.distracting ?? 0)) distracting" } ?? "nothing tracked")")
+        .accessibilityAddTraits(ring ? .isSelected : [])
     }
 
-    private var legend: some View {
-        HStack(spacing: 8) {
-            Text("Lower").font(.callout).foregroundStyle(.secondary)
-            ForEach([20, 40, 60, 80, 100], id: \.self) { s in RoundedRectangle(cornerRadius: 3).fill(Heat.color(s)).frame(width: 22, height: 10) }
-            Text("Higher").font(.callout).foregroundStyle(.secondary)
-            Spacer()
-            RoundedRectangle(cornerRadius: 3).fill(Color.primary.opacity(0.05)).overlay { Hatch() }.frame(width: 22, height: 10).clipShape(RoundedRectangle(cornerRadius: 3))
-            Text("No data").font(.callout).foregroundStyle(.secondary)
+    /// The week whose scores differ the least.
+    private func steadiest(_ days: [DaySummary?], lead: Int, first: Date) -> String {
+        var best: (spread: Int, start: Int)?
+        for w in 0...((lead + days.count) / 7) {
+            let r = max(0, w * 7 - lead)..<max(0, min(days.count, w * 7 - lead + 7))
+            let s = r.isEmpty ? [] : days[r].compactMap { $0?.focusScore }
+            guard s.count >= 4, let hi = s.max(), let lo = s.min() else { continue }
+            if hi - lo < best?.spread ?? .max { best = (hi - lo, r.lowerBound + 1) }
         }
-    }
-
-    private func table(_ days: [DaySummary?]) -> some View {
-        VStack(spacing: 0) {
-            ForEach(days.compactMap { $0 }) { d in
-                HStack { Text(d.dayKey); Spacer(); Text(d.focusScore.map(String.init) ?? "—"); Text(FBFormat.short(d.productive)).frame(width: 80, alignment: .trailing) }
-                    .monospacedDigit().padding(.vertical, 4)
-                Hairline()
-            }
-        }
+        guard let best else { return days.contains { $0 != nil } ? "Not enough days yet to compare weeks." : "Nothing was tracked this month." }
+        let d = model.dayCal.calendar.date(byAdding: .day, value: best.start - 1, to: first) ?? first
+        return "Your steadiest week started on \(format(d, "EEEE d")). Its scores stayed within \(best.spread) points."
     }
 }
 
-enum Heat {
-    /// One-hue blue ramp, light #CDE2FB to dark #0D366B (light mode); dark mode steps from deep to bright (guideline 5.5).
-    static func color(_ score: Int) -> Color {
-        let t = Double(max(0, min(100, score))) / 100
-        func mix(_ a: UInt32, _ b: UInt32) -> Color {
-            func ch(_ v: UInt32, _ s: UInt32) -> Double { Double((v >> s) & 0xFF) }
-            return Color(.sRGB, red: (ch(a, 16) + (ch(b, 16) - ch(a, 16)) * t) / 255, green: (ch(a, 8) + (ch(b, 8) - ch(a, 8)) * t) / 255,
-                         blue: (ch(a, 0) + (ch(b, 0) - ch(a, 0)) * t) / 255)
-        }
-        return Color.fb(light: mix(0xCDE2FB, 0x0D366B), dark: mix(0x1B2F4A, 0x7DB4F5))
-    }
-    static func text(_ score: Int) -> Color { score >= 55 ? Color.fb(light: .white, dark: Color(hex: 0x0B1E36)) : Color.fb(light: Color(hex: 0x0D2B52), dark: .white) }
-}
-
-struct Hatch: View {
+struct ScoreCapsule: View {
+    let score: Int?
     var body: some View {
-        Canvas { ctx, size in
-            var x: CGFloat = -size.height
-            while x < size.width {
-                var p = Path(); p.move(to: CGPoint(x: x, y: size.height)); p.addLine(to: CGPoint(x: x + size.height, y: 0))
-                ctx.stroke(p, with: .color(.secondary.opacity(0.25)), lineWidth: 1)
-                x += 7
+        Capsule().fill(score == nil ? .clear : FB.Ink.paperRaised)
+            .overlay(Capsule().strokeBorder(score == nil ? FB.Ink.stone : FB.Ink.ink, lineWidth: 1.2))
+            .overlay(alignment: .bottom) {
+                if let score, score > 0 { Capsule().fill(FB.Ink.ink).frame(width: 13, height: max(4, 47 * CGFloat(score) / 100)).padding(.bottom, 3.5) }
             }
-        }.allowsHitTesting(false)
+            .frame(width: 20, height: 54)
     }
 }

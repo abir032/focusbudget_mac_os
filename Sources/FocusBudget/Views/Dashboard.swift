@@ -21,8 +21,8 @@ enum DashboardSection: String, Hashable, CaseIterable, Identifiable {
         switch self {
         case .today: "clock"
         case .plan: "calendar.day.timeline.left"
-        case .week: "calendar"
-        case .month: "square.grid.3x3"
+        case .week: "chart.bar"
+        case .month: "calendar"
         case .apps: "square.grid.2x2"
         case .blocks: "capsule.lefthalf.filled"
         case .journey: "point.topleft.down.to.point.bottomright.curvepath"
@@ -33,83 +33,104 @@ enum DashboardSection: String, Hashable, CaseIterable, Identifiable {
 
 enum DashboardRange: String, CaseIterable, Identifiable { case day = "Day", week = "Week", month = "Month"; var id: String { rawValue } }
 
-/// Sidebar + detail (UI guideline 3.2). System sidebar, toolbar and sheets; glass comes from the system.
+/// The main window: the place at the back, a glass sidebar, and one opaque paper sheet that holds everything to read.
 struct DashboardView: View {
     @Environment(AppModel.self) private var model
     @State private var date = Date()
     @State private var search = ""
-    @State private var showProSheet = false
 
     var body: some View {
-        @Bindable var m = model
-        NavigationSplitView {
-            List(selection: $m.dashboardSection) {
-                Section {
-                    row(.today)
-                    if model.showPlan { row(.plan) }
-                    row(.week)
-                    row(.month)
-                }
-                Section {
-                    row(.apps)
-                    row(.blocks)
-                    if model.playfulOn { row(.journey) }
-                }
-                Section { row(.settings) }
+        HStack(spacing: 8) {
+            Sidebar().frame(width: 196)
+            VStack(spacing: 0) {
+                header.frame(height: 34).padding(.horizontal, 32).padding(.top, 7)
+                detail.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 260)
-            .safeAreaInset(edge: .bottom) { TrialFooter() }
-        } detail: {
-            detail
-                .navigationTitle(title)
-                .toolbar { toolbar }
-                .modifier(AppsSearch(enabled: model.dashboardSection == .apps, text: $search))
-                .frame(minWidth: 640)
+            .background(FB.Ink.paper)
+            .clipShape(RoundedRectangle(cornerRadius: FB.Radius.sheet, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: FB.Radius.sheet, style: .continuous).strokeBorder(FB.Ink.edge, lineWidth: 1))
         }
+        .padding(8)
+        .background { WindowBackdrop() }
+        .ignoresSafeArea()
+        .foregroundStyle(FB.Ink.ink)
         .frame(minWidth: 900, minHeight: 600)
+        .background { shortcuts }
         .onChange(of: model.dashboardDate) { _, new in if let new { date = new; model.dashboardDate = nil } }
-        .onAppear { if let d = model.dashboardDate { date = d; model.dashboardDate = nil } }
+        .onAppear { date = model.dashboardDate ?? (model.demo ? model.now : date); model.dashboardDate = nil }
         .onChange(of: model.openAppsRequest) { _, on in if on { model.dashboardSection = .apps; model.openAppsRequest = false } }
     }
 
-    private func row(_ s: DashboardSection) -> some View {
-        Label(s.title, systemImage: s.symbol).tag(s)
-            .badge(s == .apps && !model.newAppKeys.isEmpty ? model.newAppKeys.count : 0)
+    // MARK: Header
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Text(title).font(.system(size: 17, weight: .semibold)).lineLimit(1).accessibilityAddTraits(.isHeader)
+            if ranged {
+                HStack(spacing: 0) {
+                    stepButton("chevron.left", "Previous", enabled: true) { shift(-1) }.keyboardShortcut(.leftArrow, modifiers: .command)
+                    stepButton("chevron.right", "Next", enabled: canGoForward) { shift(1) }.keyboardShortcut(.rightArrow, modifiers: .command)
+                }
+            }
+            Spacer(minLength: 8)
+            if let b = model.activeBlock, model.dashboardSection != .blocks {
+                Button { model.endBlock() } label: { Label("\(b.name) \(model.blockCaption(b))", systemImage: b.symbol).monospacedDigit() }
+                    .buttonStyle(.raised(height: 30)).help("End the \(b.name) block")
+            }
+            if ranged {
+                PillPicker(options: DashboardRange.allCases, selection: range) { $0.rawValue }
+                Button { model.dashboardSection = .apps } label: { Image(systemName: "magnifyingglass").frame(width: 34, height: 34).contentShape(Circle()) }
+                    .buttonStyle(.plain).glassEffect(.regular, in: .circle).help("Search apps and sites").accessibilityLabel("Search apps and sites")
+            }
+            switch model.dashboardSection {
+            case .apps: SearchPill(text: $search)
+            case .plan: PlanAccessNote()
+            case .blocks: NewBlockButton()
+            case .journey: CoinsNote()
+            default: EmptyView()
+            }
+        }
+    }
+
+    private func stepButton(_ symbol: String, _ label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).font(.system(size: 12, weight: .medium)).frame(width: 30, height: 34).contentShape(Rectangle()) }
+            .buttonStyle(.plain).foregroundStyle(enabled ? FB.Ink.ink : FB.Ink.stone).disabled(!enabled).help(label).accessibilityLabel(label)
     }
 
     @ViewBuilder private var detail: some View {
         switch model.dashboardSection {
-        case .today: TodayView(date: date, onSelectDay: { date = $0 })
+        case .today: TodayView(date: date)
         case .plan: PlanView()
         case .week: WeekView(date: date, onOpenDay: { d in date = d; model.dashboardSection = .today })
         case .month: MonthView(date: date, onOpenDay: { d in date = d; model.dashboardSection = .today })
         case .apps: AppsView(search: search)
         case .blocks: BlocksView()
         case .journey: JourneyView()
-        case .settings: SettingsView(embedded: true)
+        case .settings: SettingsView()
         }
     }
 
     private var title: String {
-        let section = model.dashboardSection
         let f = DateFormatter()
-        switch section {
+        switch model.dashboardSection {
         case .today:
-            if model.dayCal.dayKey(for: date) == model.dayKey { f.dateFormat = "EEEE, d MMMM" } else { f.dateFormat = "EEEE, d MMMM yyyy" }
+            f.dateFormat = model.dayCal.calendar.isDate(date, equalTo: model.now, toGranularity: .year) ? "EEEE, d MMMM" : "EEEE, d MMMM yyyy"
             return f.string(from: date)
         case .week:
-            let w = model.weekInterval(containing: date)
-            let a = DateFormatter(), b = DateFormatter()
-            a.dateFormat = "d MMMM"; b.dateFormat = "d MMMM"
-            return "\(a.string(from: w.start)) to \(b.string(from: w.end.addingTimeInterval(-3600 * 6)))"
-        case .month:
-            f.dateFormat = "MMMM yyyy"; return f.string(from: date)
-        default: return section.title
+            let w = model.weekInterval(containing: date), last = w.end.addingTimeInterval(-6 * 3600)
+            f.dateFormat = "d MMMM"
+            let end = f.string(from: last)
+            if model.dayCal.calendar.isDate(w.start, equalTo: last, toGranularity: .month) { f.dateFormat = "d" }
+            return "\(f.string(from: w.start)) – \(end)"
+        case .month: f.dateFormat = "MMMM yyyy"; return f.string(from: date)
+        case .plan: f.dateFormat = "EEEE"; return "Plan for \(f.string(from: model.now))"
+        default: return model.dashboardSection.title
         }
     }
 
-    private var rangeBinding: Binding<DashboardRange> {
+    // MARK: Range
+
+    private var range: Binding<DashboardRange> {
         Binding(get: {
             switch model.dashboardSection { case .week: .week; case .month: .month; default: .day }
         }, set: { r in
@@ -119,47 +140,13 @@ struct DashboardView: View {
 
     private var ranged: Bool { [.today, .week, .month].contains(model.dashboardSection) }
 
-    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        if ranged {
-            ToolbarItemGroup(placement: .navigation) {
-                Button { shift(-1) } label: { Image(systemName: "chevron.left") }
-                    .keyboardShortcut(.leftArrow, modifiers: []).help("Previous").accessibilityLabel("Previous")
-                Button { shift(1) } label: { Image(systemName: "chevron.right") }
-                    .keyboardShortcut(.rightArrow, modifiers: []).help("Next").accessibilityLabel("Next").disabled(!canGoForward)
-            }
-            ToolbarItem(placement: .principal) {
-                Picker("Range", selection: rangeBinding) { ForEach(DashboardRange.allCases) { Text($0.rawValue).tag($0) } }
-                    .pickerStyle(.segmented).frame(width: 190)
-                    .background { shortcutButtons }
-            }
-        }
-        if let b = model.activeBlock {
-            ToolbarItem(placement: .primaryAction) {
-                Button { model.endBlock() } label: {
-                    HStack(spacing: 6) { Image(systemName: b.symbol); Text("\(b.name)  \(blockTime(b))").monospacedDigit() }
-                }
-                .help("End \(b.name) block")
-            }
-        }
-        if model.dashboardSection == .journey {
-            ToolbarItem(placement: .primaryAction) {
-                HStack(spacing: 6) { Image(systemName: "circle.hexagongrid.fill"); Text("\(model.coins) coins").fontWeight(.semibold).monospacedDigit() }
-                    .accessibilityElement(children: .combine)
-            }
-        }
-    }
-
-    private func blockTime(_ b: BlockInstance) -> String {
-        if let e = b.plannedEnd { return "\(FBFormat.short(max(0, e.timeIntervalSince(model.now)))) left" }
-        return FBFormat.short(model.now.timeIntervalSince(b.start))
-    }
-
-    /// ⌘1 / ⌘2 / ⌘3 for Day, Week, Month (guideline 8.5).
-    private var shortcutButtons: some View {
+    /// ⌘1, ⌘2 and ⌘3 for Day, Week and Month (guideline 8.5). ⌘F searches.
+    private var shortcuts: some View {
         HStack {
             Button("") { model.dashboardSection = .today }.keyboardShortcut("1", modifiers: .command)
             Button("") { model.dashboardSection = .week }.keyboardShortcut("2", modifiers: .command)
             Button("") { model.dashboardSection = .month }.keyboardShortcut("3", modifiers: .command)
+            Button("") { model.dashboardSection = .apps }.keyboardShortcut("f", modifiers: .command)
         }.opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
     }
 
@@ -181,38 +168,68 @@ struct DashboardView: View {
     }
 }
 
-/// Used when a screen has no data yet.
-struct EmptyDay: View {
+/// Glass over the place. With Reduce Transparency it is plain paper.
+private struct Sidebar: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
-        ContentUnavailableView {
-            Label("Not enough data yet", systemImage: "chart.bar.xaxis")
-        } description: {
-            Text("Use your Mac for a bit, then check back.")
+        let shape = RoundedRectangle(cornerRadius: FB.Radius.sheet, style: .continuous)
+        VStack(alignment: .leading, spacing: 2) {
+            Color.clear.frame(height: 34)
+            row(.today)
+            if model.showPlan { row(.plan) }
+            row(.week)
+            row(.month)
+            Color.clear.frame(height: 14)
+            row(.apps, badge: model.newAppKeys.count)
+            row(.blocks)
+            if model.playfulOn { row(.journey) }
+            Spacer(minLength: 8)
+            TrialFooter()
+            row(.settings)
         }
+        .padding(.horizontal, 10).padding(.vertical, 12)
+        .frame(maxHeight: .infinity)
+        .background {
+            if solid { shape.fill(FB.Ink.paper) } else {
+                ZStack { Rectangle().fill(.ultraThinMaterial); scheme == .dark ? Color(hex: 0x14181E, opacity: 0.62) : Color(hex: 0xF6F4EF, opacity: 0.55) }.clipShape(shape)
+            }
+        }
+        .overlay(shape.strokeBorder(scheme == .dark ? Color.white.opacity(0.12) : Color.white.opacity(0.55), lineWidth: 1))
+        .accessibilityElement(children: .contain).accessibilityLabel("Sections")
+    }
+
+    private func row(_ s: DashboardSection, badge: Int = 0) -> some View {
+        let on = model.dashboardSection == s
+        return Button { model.dashboardSection = s } label: {
+            HStack(spacing: 10) {
+                Image(systemName: s.symbol).font(.system(size: 13)).frame(width: 18)
+                Text(s.title).fontWeight(on ? .semibold : .regular)
+                Spacer(minLength: 0)
+                if badge > 0 { Text("\(badge)").font(.system(size: 11)).monospacedDigit().foregroundStyle(FB.Ink.ink2).accessibilityLabel("\(badge) to sort") }
+            }
+            .padding(.horizontal, 10).frame(height: 32)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(on ? FB.Ink.press : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
+/// A screen that needs Pro keeps its place and says what it would show.
 struct LockedScreen: View {
     @Environment(AppModel.self) private var model
     let feature: ProFeature
     @State private var show = false
     var body: some View {
-        ContentUnavailableView {
-            Label(feature.title, systemImage: "lock")
-        } description: {
-            Text("\(feature.blurb) This is part of Pro.")
-        } actions: {
-            Button(model.entitlements.status == .free ? "Try Pro free for 14 days" : "Unlock Pro") { show = true }.buttonStyle(.glass)
+        VStack(alignment: .leading, spacing: 10) {
+            Text(feature.title).font(.system(size: 22, weight: .semibold))
+            Text("\(feature.blurb) This is part of Pro.").frame(maxWidth: 420, alignment: .leading)
+            Button(model.entitlements.status == .free ? "Try Pro free for 14 days" : "Unlock Pro") { show = true }.buttonStyle(.ink).padding(.top, 8)
         }
+        .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .sheet(isPresented: $show) { ProSheet(feature: feature) }
-    }
-}
-
-/// The toolbar search field exists only where it does something.
-struct AppsSearch: ViewModifier {
-    let enabled: Bool
-    @Binding var text: String
-    func body(content: Content) -> some View {
-        if enabled { content.searchable(text: $text, placement: .toolbar, prompt: "Search apps and sites") } else { content }
     }
 }

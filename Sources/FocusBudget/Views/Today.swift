@@ -1,333 +1,347 @@
 import SwiftUI
-import Charts
 import FBCore
 
-/// Dashboard, Today (UI guideline 9.3). Score, budget capsule and totals in one row, the day ribbon, a table, plain-sentence insights.
+/// What the hero and the tape show. The budget is the default; choosing a row changes it.
+enum DayMeasure: Hashable { case budget, category(ActivityCategory), score }
+
+/// One day (UI guideline 9.3): a hero with its tape, selectable rows, the day strip, then the apps.
 struct TodayView: View {
     @Environment(AppModel.self) private var model
     let date: Date
-    var onSelectDay: (Date) -> Void = { _ in }
-    @State private var ribbonMode: RibbonMode = .ribbon
-    @State private var showTable = false
-    @State private var sortKey: SortKey = .today
-    @State private var sortAscending = false
-
-    enum RibbonMode: String, CaseIterable, Identifiable { case ribbon = "Ribbon", hourly = "Hourly"; var id: String { rawValue } }
-    enum SortKey { case name, category, today, average }
+    @State private var measure = DayMeasure.budget
+    @State private var table = false
+    @State private var hovered: RibbonSegment?
 
     var body: some View {
         let data = model.dayData(for: date)
-        GeometryReader { geo in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 30) {
-                    notes(data)
-                    if data.summary.isEmpty && !data.isToday {
-                        EmptyDay().frame(maxWidth: .infinity, minHeight: 360)
-                    } else {
-                        hero(data, width: geo.size.width)
-                        ribbonSection(data)
-                        lower(data, width: geo.size.width)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if data.isToday || !data.summary.isEmpty {
+                    HStack(alignment: data.isToday ? .top : .bottom, spacing: 32) {
+                        measureBlock(data).frame(maxWidth: 500, alignment: .leading)
+                        Spacer(minLength: 0)
+                        rows(data).frame(minWidth: 220, maxWidth: 290)
+                    }
+                    strip(data).padding(.top, 28)
+                }
+                if data.summary.isEmpty { empty(today: data.isToday).padding(.top, 26) }
+                else if data.isToday { lower(data).padding(.top, 26) }
+                else { DayItemsTable(data: data).padding(.top, 22) }
+            }
+            .padding(.horizontal, 32).padding(.top, 30).padding(.bottom, 24)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .onChange(of: date) { measure = .budget; hovered = nil }
+    }
+
+    // MARK: Hero
+
+    private func measureBlock(_ d: DayData) -> some View {
+        let s = d.summary, b = d.budget
+        return VStack(alignment: .leading, spacing: 0) {
+            switch measure {
+            case .budget:
+                if b.overBySec >= 60 {
+                    Hero(number: "\(Int(b.overBySec / 60))", title: "minutes over", detail: "\(b.usedMinutes) used of \(b.budgetMinutes)")
+                } else {
+                    let left = Int((b.remainingSec / 60).rounded(.up))
+                    Hero(number: "\(left)", title: left == 1 ? "minute left" : "minutes left",
+                         detail: b.usedSec < 1 ? "all of \(d.isToday ? "today’s" : "the") budget" : "of \(d.isToday ? "today’s" : "that day’s") \(b.budgetMinutes)")
+                }
+            case .category(let c):
+                let sec = s.seconds(c)
+                if sec < 100 * 60 { Hero(number: "\(Int(sec / 60))", title: "\(c.label.lowercased()) minutes", detail: share(sec, s)) }
+                else { Hero(number: String(format: "%.1f", sec / 3600), title: "\(c.label.lowercased()) hours", detail: share(sec, s)) }
+            case .score:
+                Hero(number: s.focusScore.map(String.init) ?? "–", title: "Focus Score", detail: scoreChange(d))
+            }
+            if d.isToday {
+                tape(d).padding(.top, 20)
+                Text(measure == .budget ? paceLine(d) : meaning).padding(.top, 10).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder private func tape(_ d: DayData) -> some View {
+        switch measure {
+        case .budget: BudgetTape(state: d.budget)
+        case .category(let c):
+            let sec = d.summary.seconds(c), day = Double(max(60, model.settings.workHours.lengthMinutes))
+            Tape(value: sec / 3600, scale: TapeScale(max: day / 60, minor: 0.5, major: 1),
+                 label: "\(FBFormat.spoken(sec)) \(c.label.lowercased()), on a \(FBFormat.spoken(day * 60)) work day", needleIsLive: false)
+        case .score: Tape(value: Double(d.summary.focusScore ?? 0), scale: .score, label: "Focus Score \(d.summary.focusScore ?? 0) of 100", needleIsLive: false)
+        }
+    }
+
+    private var meaning: String {
+        switch measure {
+        case .score: "Productive time as a share of productive and distracting time."
+        case .category(.productive): "The tape is your work day, in hours."
+        case .category(.offline): "Blocks and labelled time away. The tape is your work day, in hours."
+        case .category(.neutral): "Counts for nothing either way. The tape is your work day, in hours."
+        default: "All distracting time today, in or out of work hours. The tape is your work day, in hours."
+        }
+    }
+
+    private func paceLine(_ d: DayData) -> String {
+        let end = model.settings.scope == .workHours ? model.workEnd : d.interval.end
+        let line = ChartWords.pace(d.budget, first: d.ribbon.first?.start, now: model.now, dayEnd: end, calendar: model.dayCal.calendar)
+        return model.budgetNote.map { "\(line) \($0)." } ?? line
+    }
+
+    private func share(_ sec: TimeInterval, _ s: DaySummary) -> String {
+        s.tracked > 0 ? "\(Int((sec / s.tracked * 100).rounded())) percent of tracked time" : "nothing tracked yet"
+    }
+
+    private func scoreChange(_ d: DayData) -> String {
+        guard let s = d.summary.focusScore else { return "appears after ten minutes" }
+        guard let p = d.isToday ? model.yesterdayScore : model.previousScore(before: date) else { return "out of 100" }
+        let than = d.isToday ? "yesterday" : "the day before"
+        return s == p ? "same as \(than)" : "\(abs(s - p)) \(s > p ? "more" : "less") than \(than)"
+    }
+
+    // MARK: Rows: legend and tabs in one
+
+    private func rows(_ d: DayData) -> some View {
+        VStack(spacing: 0) {
+            ForEach([ActivityCategory.productive, .distracting, .offline, .neutral]) { c in
+                let sec = d.summary.seconds(c)
+                if d.isToday || sec >= 60 { row(c.label, sec < 60 ? "–" : FBFormat.short(sec), spoken: FBFormat.spoken(sec), c, .category(c)) }
+            }
+            row("Focus Score", d.summary.focusScore.map(String.init) ?? "–", spoken: d.summary.focusScore.map(String.init) ?? "not enough data yet", nil, .score)
+        }
+        .padding(.top, 4)
+        .accessibilityElement(children: .contain).accessibilityLabel("Measures")
+    }
+
+    private func row(_ label: String, _ value: String, spoken: String, _ c: ActivityCategory?, _ m: DayMeasure) -> some View {
+        MeasureRow(label: label, value: value, category: c, selected: measure == m) { measure = measure == m ? .budget : m }
+            .accessibilityLabel("\(label), \(spoken)")
+    }
+
+    // MARK: Strip
+
+    private func strip(_ d: DayData) -> some View {
+        let cal = model.dayCal.calendar
+        let first = d.ribbon.first?.start ?? model.workStart
+        let last = d.isToday ? max(model.now, d.ribbon.last?.end ?? model.now) : (d.ribbon.last?.end ?? first)
+        let axis = HourAxis.range(first, last, calendar: cal)
+        return VStack(alignment: .leading, spacing: 6) {
+            if table {
+                PaperTable(columns: ["Category", "Start", "End", "Length"],
+                           rows: d.ribbon.map { [$0.label ?? $0.category.label, FBFormat.hhmm($0.start, calendar: cal), FBFormat.hhmm($0.end, calendar: cal), FBFormat.short($0.duration)] })
+            } else {
+                DayStrip(segments: d.ribbon, start: axis.start, end: axis.end, now: d.isToday && !d.ribbon.isEmpty ? model.now : nil, pauses: model.pauses(d.dayKey),
+                         label: stripSummary(d), hovered: $hovered)
+            }
+            if !d.summary.isEmpty {
+                HStack(alignment: .firstTextBaseline) {
+                    if let h = hovered, !table {
+                        Text("\(h.label ?? h.category.label), \(FBFormat.hhmm(h.start, calendar: cal)) to \(FBFormat.hhmm(h.end, calendar: cal)), \(FBFormat.short(h.duration))").monospacedDigit()
+                    } else { Text(stripLine(d)) }
+                    Spacer()
+                    TableToggle(on: $table)
+                }
+            }
+        }
+    }
+
+    private func stripLine(_ d: DayData) -> String {
+        let cal = model.dayCal.calendar
+        let part = d.isToday ? nil : ChartWords.distractionPart(d.slices, calendar: cal)
+        return [part, ChartWords.longest(d.summary, calendar: cal)].compactMap { $0 }.joined(separator: " ")
+    }
+
+    private func stripSummary(_ d: DayData) -> String {
+        guard let f = d.ribbon.first, let l = d.ribbon.last else { return "Nothing tracked yet" }
+        let cal = model.dayCal.calendar
+        return "Your day from \(FBFormat.hhmm(f.start, calendar: cal)) to \(FBFormat.hhmm(l.end, calendar: cal)): \(FBFormat.spoken(d.summary.productive)) productive, \(FBFormat.spoken(d.summary.distracting)) distracting, \(FBFormat.spoken(d.summary.offline)) offline."
+    }
+
+    // MARK: Lower half
+
+    private func lower(_ d: DayData) -> some View {
+        HStack(alignment: .top, spacing: 32) {
+            VStack(alignment: .leading, spacing: 24) {
+                DayNotes()
+                TopItems(items: d.summary.topItems)
+            }
+            .frame(maxWidth: 500, alignment: .leading)
+            Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 20) {
+                if !model.pauses(d.dayKey).isEmpty {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Why there’s a gap").font(.system(size: 15, weight: .semibold))
+                        Text("Paused time is never recorded, so it isn’t in your totals or your score.").fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .padding(.horizontal, 32).padding(.vertical, 24)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                ActivityCorner()
             }
-            .scrollEdgeEffectStyle(.soft, for: .top)
+            .frame(minWidth: 220, maxWidth: 290, alignment: .leading)
         }
     }
 
-    // MARK: Notes (empty and error states, guideline 8.7)
-
-    @ViewBuilder private func notes(_ d: DayData) -> some View {
-        let cal = model.dayCal.calendar
-        VStack(alignment: .leading, spacing: 6) {
-            if d.isToday, let gap = model.trackingGap {
-                note("Tracking was off from \(FBFormat.hhmm(gap.start, calendar: cal)) to \(FBFormat.hhmm(gap.end, calendar: cal)).", symbol: "info.circle")
-            }
-            if d.isToday, model.isPaused, let p = model.pausedUntil {
-                note(p == .distantFuture ? "Tracking is paused until you resume." : "Tracking is paused until \(FBFormat.hhmm(p, calendar: cal)).", symbol: "pause.circle")
-            }
-            if d.isToday, model.browserAccessDenied, model.settings.websiteTracking {
-                HStack {
-                    note("Limited data: browser access off.", symbol: "globe")
-                    Button("Open System Settings") { PlanService.openAutomationSettings() }.buttonStyle(.glass).controlSize(.small)
+    private func empty(today: Bool) -> some View {
+        HStack(alignment: .top, spacing: 32) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(today ? "Nothing to show yet." : "Nothing was tracked on this day.").font(.system(size: 22, weight: .semibold))
+                if today {
+                    Text("Use your Mac for a bit and check back. Your score appears after ten minutes.").font(.system(size: 15)).frame(maxWidth: 380, alignment: .leading)
+                    HStack(spacing: 10) {
+                        if !model.settings.productiveMode { Button("Turn on Productive Mode") { model.toggleProductiveMode() }.buttonStyle(.ink) }
+                        Button("Start a block") { model.dashboardSection = .blocks }.buttonStyle(.outline(height: 34))
+                    }.padding(.top, 8)
                 }
             }
-            if d.summary.macUsedDuringBlock > 60 {
-                note("Used Mac during blocks: \(FBFormat.short(d.summary.macUsedDuringBlock)).", symbol: "laptopcomputer")
+            Spacer(minLength: 0)
+            if today { ActivityCorner(quiet: true).frame(minWidth: 220, maxWidth: 290) }
+        }
+    }
+}
+
+/// A row that names a category, shows its value, and can be chosen.
+struct MeasureRow: View {
+    @Environment(\.live) private var live
+    let label: String
+    let value: String
+    let category: ActivityCategory?
+    let selected: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                if let category { CategorySwatch(category: category).background { if selected { RoundedRectangle(cornerRadius: 4).fill(FB.Ink.paper).padding(-2) } } }
+                Text(label); Spacer(minLength: 8); Text(value).fontWeight(.semibold).monospacedDigit()
+            }
+            .foregroundStyle(selected ? live.onFill : FB.Ink.ink)
+            .frame(height: 34)
+            .background { if selected { Capsule().fill(live.fill).padding(.horizontal, -12) } }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .bottom) { if category != nil && !selected { Hairline() } }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Things that explain the numbers, each with the one action that helps (guideline 8.7).
+struct DayNotes: View {
+    @Environment(AppModel.self) private var model
+
+    private struct Note: Identifiable { var id: String; var symbol: String; var text: String; var button: String?; var action: () -> Void = {} }
+
+    private var notes: [Note] {
+        let cal = model.dayCal.calendar
+        func t(_ d: Date) -> String { FBFormat.hhmm(d, calendar: cal) }
+        var out: [Note] = []
+        if model.isPaused, let p = model.pausedUntil {
+            out.append(Note(id: "paused", symbol: "pause", text: p == .distantFuture ? "Tracking is paused until you resume." : "Tracking is paused until \(t(p)).", button: "Resume") { model.resume() })
+        }
+        if let gap = model.trackingGap { out.append(Note(id: "gap", symbol: "info.circle", text: "Tracking was off from \(t(gap.start)) to \(t(gap.end)).")) }
+        for p in model.pauses(model.dayKey).suffix(2) where p.duration >= 300 && !model.isLabelled(p) {
+            out.append(Note(id: "pause-\(p.start)", symbol: "pause", text: "Tracking was paused from \(t(p.start)) to \(t(p.end)).", button: "Label it") { model.awayPrompt = AwayPrompt(start: p.start, end: p.end) })
+        }
+        if model.browserAccessDenied, model.settings.websiteTracking {
+            out.append(Note(id: "browser", symbol: "globe", text: "Browser sites aren’t recorded. Their time shows as the browser.", button: "Allow") { PlanService.openAutomationSettings() })
+        }
+        if model.summary.macUsedDuringBlock > 60 { out.append(Note(id: "mac", symbol: "laptopcomputer", text: "Used the Mac during blocks for \(FBFormat.short(model.summary.macUsedDuringBlock)).")) }
+        if !model.newAppKeys.isEmpty {
+            out.append(Note(id: "new", symbol: "square.grid.2x2", text: model.newAppKeys.count == 1 ? "One new app to sort." : "\(model.newAppKeys.count) new apps to sort.", button: "Sort") { model.dashboardSection = .apps })
+        }
+        return out
+    }
+
+    var body: some View {
+        let all = notes
+        if !all.isEmpty || model.awayPrompt != nil {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Good to know").font(.system(size: 15, weight: .semibold)).padding(.bottom, 4)
+                if let prompt = model.awayPrompt { AwayQuestion(prompt: prompt).padding(.vertical, 10); Hairline() }
+                ForEach(all) { n in
+                    HStack(spacing: 12) {
+                        Image(systemName: n.symbol).frame(width: 18).accessibilityHidden(true)
+                        Text(n.text).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        if let b = n.button { Button(b, action: n.action).buttonStyle(.outline(height: 28)) }
+                    }
+                    .frame(minHeight: 44)
+                    Hairline()
+                }
             }
         }
     }
+}
 
-    private func note(_ text: String, symbol: String) -> some View {
-        Label(text, systemImage: symbol).font(.callout).foregroundStyle(.secondary)
-    }
+/// The day's longest apps and sites as bars on one scale.
+struct TopItems: View {
+    @Environment(AppModel.self) private var model
+    let items: [TopItem]
 
-    // MARK: Hero row
-
-    private func hero(_ d: DayData, width: CGFloat) -> some View {
-        let wide = width > 1100
-        return ViewThatFits(in: .horizontal) {
-            heroRow(d, stacked: false)
-            heroRow(d, stacked: true)
-        }
-        .animation(nil, value: wide)
-    }
-
-    private func heroRow(_ d: DayData, stacked: Bool) -> some View {
-        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 24)) : AnyLayout(HStackLayout(alignment: .top, spacing: 44))
-        return layout {
-            scoreBlock(d).frame(width: stacked ? nil : 170, alignment: .leading)
-            budgetBlock(d).frame(maxWidth: .infinity, alignment: .leading)
-            TotalsList(summary: d.summary).frame(width: stacked ? nil : 260)
-        }
-    }
-
-    private func scoreBlock(_ d: DayData) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Focus Score").foregroundStyle(.secondary)
-            if let s = d.summary.focusScore {
-                Text("\(s)").font(.hero(64)).tracking(-1.5)
-                Text(delta(d, score: s)).foregroundStyle(.secondary)
-            } else {
-                Text("—").font(.hero(64)).foregroundStyle(.secondary)
-                Text("Not enough data yet").foregroundStyle(.secondary)
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func delta(_ d: DayData, score: Int) -> String {
-        let prev = d.isToday ? model.yesterdayScore : model.previousScore(before: date)
-        guard let prev else { return "No earlier day to compare" }
-        let diff = score - prev
-        let ref = d.isToday ? "yesterday" : "the day before"
-        if diff == 0 { return "Same as \(ref)" }
-        return "\(diff > 0 ? "Up" : "Down") \(abs(diff)) from \(ref)"
-    }
-
-    private func budgetBlock(_ d: DayData) -> some View {
+    var body: some View {
+        let most = items.first?.seconds ?? 1
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Distraction budget").foregroundStyle(.secondary)
+                Text("Top apps and sites").font(.system(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader)
                 Spacer()
-                if d.isToday { Text("Resets in \(FBFormat.short(model.resetsIn))").foregroundStyle(.secondary).monospacedDigit() }
-            }
-            BudgetReadout(state: d.budget, size: 20).padding(.top, 6)
-            BudgetCapsule(state: d.budget, height: 10).padding(.top, 14)
-            ZStack(alignment: .leading) {
-                GeometryReader { g in
-                    Text("0").position(x: 4, y: 8)
-                    Text("80%").position(x: g.size.width * 0.8, y: 8)
-                    Text("\(d.budget.budgetMinutes)m").position(x: g.size.width - 14, y: 8)
+                Button("Show all") { model.dashboardSection = .apps }.buttonStyle(.quietLink)
+            }.padding(.bottom, 8)
+            ForEach(items.prefix(6)) { item in
+                HStack(spacing: 10) {
+                    AppIconView(bundleID: item.bundleID, host: item.host, name: model.name(for: item))
+                    Text(model.name(for: item)).lineLimit(1).truncationMode(.tail).help(model.name(for: item)).frame(width: 184, alignment: .leading)
+                    ShareBar(category: item.category, fraction: item.seconds / most).frame(minWidth: 40, maxWidth: 200)
+                    Text(FBFormat.short(item.seconds)).fontWeight(.medium).monospacedDigit().frame(minWidth: 74, maxWidth: .infinity, alignment: .trailing)
                 }
+                .frame(height: 33)
+                .contentShape(Rectangle())
+                .contextMenu { ItemMenu(item: item) }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(model.name(for: item)), \(item.category.label.lowercased()), \(FBFormat.spoken(item.seconds))")
             }
-            .font(.system(size: 11)).foregroundStyle(.secondary).frame(height: 16).padding(.top, 6).accessibilityHidden(true)
-            if let note = model.budgetNote, d.isToday { Text(note).font(.callout).foregroundStyle(.secondary).padding(.top, 2) }
         }
     }
+}
 
-    // MARK: Ribbon
-
-    private func ribbonSection(_ d: DayData) -> some View {
-        let cal = model.dayCal.calendar
-        let first = d.ribbon.first?.start ?? d.interval.start
-        let start = floorToHour(first, cal)
-        let end = d.isToday ? max(model.now, start.addingTimeInterval(3600)) : (d.ribbon.last?.end ?? start.addingTimeInterval(3600))
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Your day so far").font(.headline).accessibilityAddTraits(.isHeader)
-                Spacer()
-                if let f = d.ribbon.first { Text("Tracking since \(FBFormat.hhmm(f.start, calendar: cal))").foregroundStyle(.secondary) }
-                Picker("View", selection: $ribbonMode) { ForEach(RibbonMode.allCases) { Text($0.rawValue).tag($0) } }
-                    .pickerStyle(.segmented).labelsHidden().frame(width: 140)
-                Toggle("Show as table", isOn: $showTable).toggleStyle(.button).controlSize(.small)
-            }
-            if showTable {
-                RibbonTable(segments: d.ribbon)
-            } else if ribbonMode == .ribbon {
-                DayRibbon(segments: d.ribbon, start: first, end: end, summaryLabel: ribbonSummary(d))
-                HourTicks(start: first, end: end)
-                if let lunch = d.ribbon.first(where: { $0.category == .offline && $0.label != nil }) {
-                    Label("\(lunch.label ?? "Block") block \(FBFormat.short(lunch.duration))", systemImage: blockSymbol(lunch.label))
-                        .font(.callout).fontWeight(.medium)
-                }
-            } else {
-                HourlyChart(buckets: Aggregator.hourBuckets(d.slices, calendar: cal))
-            }
-            legend
+struct ItemMenu: View {
+    @Environment(AppModel.self) private var model
+    let item: TopItem
+    var body: some View {
+        ForEach(ActivityCategory.allCases.filter { $0 != .offline }) { c in
+            Button("Count as \(c.label.lowercased())") { model.setCategory(for: item, to: c, applyToHistory: false) }
         }
+        Divider()
+        Button("Set a cap…") { model.dashboardSection = .apps }
     }
+}
 
-    private func blockSymbol(_ name: String?) -> String {
-        model.templates.first { $0.name == name }?.symbol ?? "figure.walk"
-    }
-
-    private func floorToHour(_ d: Date, _ cal: Calendar) -> Date { cal.dateInterval(of: .hour, for: d)?.start ?? d }
-
-    private func ribbonSummary(_ d: DayData) -> String {
-        let stretches = Aggregator.focusStretches(d.slices).count
-        let dist = d.ribbon.filter { $0.category == .distracting }.count
-        let cal = model.dayCal.calendar
-        guard let f = d.ribbon.first, let l = d.ribbon.last else { return "No tracked time" }
-        return "Day timeline from \(FBFormat.hhmm(f.start, calendar: cal)) to \(FBFormat.hhmm(l.end, calendar: cal)): \(stretches) focus stretches, \(dist) distraction periods, \(FBFormat.spoken(d.summary.offline)) offline, \(FBFormat.spoken(d.summary.neutral)) of neutral apps."
-    }
-
-    private var legend: some View {
-        HStack(spacing: 22) {
-            ForEach(ActivityCategory.allCases) { c in
-                HStack(spacing: 6) { CategorySwatch(category: c); Image(systemName: c.symbol).font(.system(size: 11)); Text(c.label) }.font(.callout)
-            }
-            Spacer()
-            Text("Gaps are time away or paused").font(.callout).foregroundStyle(.secondary)
-        }
-        .accessibilityHidden(true)
-    }
-
-    // MARK: Table and insights
-
-    private func lower(_ d: DayData, width: CGFloat) -> some View {
-        let sideBySide = width >= 1100
-        let layout = sideBySide ? AnyLayout(HStackLayout(alignment: .top, spacing: 44)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 30))
-        return layout {
-            topApps(d).frame(maxWidth: .infinity, alignment: .leading)
-            insights(d).frame(width: sideBySide ? 260 : nil, alignment: .leading)
-        }
-    }
-
-    private func topApps(_ d: DayData) -> some View {
-        let items = sorted(d.summary.topItems)
-        return VStack(alignment: .leading, spacing: 0) {
-            Text("Top apps and sites").font(.headline).padding(.bottom, 6).accessibilityAddTraits(.isHeader)
-            HStack {
-                header("Name", .name).frame(maxWidth: .infinity, alignment: .leading)
-                header("Category", .category).frame(width: 110, alignment: .leading)
-                header("Today", .today).frame(width: 76, alignment: .trailing)
-                header("7-day avg", .average).frame(width: 84, alignment: .trailing)
-            }
-            .padding(.vertical, 6)
-            Hairline()
-            ForEach(items.prefix(10)) { item in
-                HStack {
-                    HStack(spacing: 10) {
-                        AppIconView(bundleID: item.bundleID, host: item.host, name: model.name(for: item))
-                        Text(model.name(for: item)).lineLimit(1).truncationMode(.tail).help(model.name(for: item))
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                    CategoryChip(category: item.category).frame(width: 110, alignment: .leading)
-                    Text(FBFormat.short(item.seconds)).fontWeight(.medium).monospacedDigit().frame(width: 76, alignment: .trailing)
-                        .accessibilityLabel(FBFormat.spoken(item.seconds))
-                    Text(average(for: item)).foregroundStyle(.secondary).monospacedDigit().frame(width: 84, alignment: .trailing)
+/// All items of a finished day.
+struct DayItemsTable: View {
+    @Environment(AppModel.self) private var model
+    let data: DayData
+    var body: some View {
+        let total = max(1, data.summary.tracked)
+        VStack(spacing: 0) {
+            line { Text("App or site") } category: { Text("Category") } time: { Text("Time") } share: { Text("Share") }.foregroundStyle(FB.Ink.ink2)
+            ForEach(data.summary.topItems) { item in
+                line {
+                    HStack(spacing: 10) { AppIconView(bundleID: item.bundleID, host: item.host, name: model.name(for: item)); Text(model.name(for: item)).lineLimit(1) }
+                } category: { CategoryLabel(category: item.category) } time: { Text(FBFormat.short(item.seconds)).fontWeight(.semibold) } share: {
+                    Text("\(Int((item.seconds / total * 100).rounded()))%").foregroundStyle(FB.Ink.ink2)
                 }
-                .frame(height: 31)
-                .contextMenu {
-                    ForEach(ActivityCategory.allCases.filter { $0 != .offline }) { c in
-                        Button("Reclassify as \(c.label)") { model.setCategory(for: item, to: c, applyToHistory: false) }
-                    }
-                    Divider()
-                    Button("Set a cap…") { model.dashboardSection = .apps }
-                }
+                .contentShape(Rectangle()).contextMenu { ItemMenu(item: item) }
                 Hairline()
             }
         }
+        .monospacedDigit()
     }
 
-    private func header(_ title: String, _ key: SortKey) -> some View {
-        Button { if sortKey == key { sortAscending.toggle() } else { sortKey = key; sortAscending = key == .name } } label: {
-            HStack(spacing: 3) {
-                Text(title)
-                if sortKey == key { Image(systemName: sortAscending ? "chevron.up" : "chevron.down").font(.system(size: 9)) }
-            }
-        }
-        .buttonStyle(.plain).font(.callout).foregroundStyle(.secondary)
-    }
-
-    private func sorted(_ items: [TopItem]) -> [TopItem] {
-        let s: [TopItem]
-        switch sortKey {
-        case .name: s = items.sorted { model.name(for: $0).localizedCaseInsensitiveCompare(model.name(for: $1)) == .orderedAscending }
-        case .category: s = items.sorted { $0.category.rawValue < $1.category.rawValue }
-        case .today: s = items.sorted { $0.seconds < $1.seconds }
-        case .average: s = items.sorted { (weekAverage[$0.key] ?? 0) < (weekAverage[$1.key] ?? 0) }
-        }
-        return sortAscending ? s : s.reversed()
-    }
-
-    private var weekAverage: [String: TimeInterval] { Dictionary(uniqueKeysWithValues: model.appRows().map { ($0.key, $0.average7) }) }
-    private func average(for item: TopItem) -> String {
-        let v = weekAverage[item.key] ?? 0
-        return v < 60 ? "—" : FBFormat.short(v)
-    }
-
-    private func insights(_ d: DayData) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Insights").font(.headline).accessibilityAddTraits(.isHeader)
-            ForEach(Insights.today(slices: d.slices, summary: d.summary, calendar: model.dayCal.calendar)) { i in
-                Text(i.text).frame(maxWidth: 300, alignment: .leading).fixedSize(horizontal: false, vertical: true)
-                if case .setCap(let key, let minutes)? = i.action {
-                    ProCapButton(itemKey: key, minutes: minutes)
-                }
-            }
-        }
-    }
-}
-
-struct ProCapButton: View {
-    @Environment(AppModel.self) private var model
-    let itemKey: String
-    let minutes: Int
-    @State private var showSheet = false
-    var body: some View {
-        Button("Set a cap for \(Insights.prettyName(itemKey))") {
-            if model.isPro { model.setCap(itemKey, minutes: minutes) } else { showSheet = true }
-        }
-        .buttonStyle(.plain).foregroundStyle(Color.accentColor).fontWeight(.medium)
-        .sheet(isPresented: $showSheet) { ProSheet(feature: .caps) }
-    }
-}
-
-struct HourlyChart: View {
-    let buckets: [HourBucket]
-    private struct Point: Identifiable { var id = UUID(); var hour: Date; var category: ActivityCategory; var minutes: Double }
-
-    var body: some View {
-        let points = buckets.flatMap { b in
-            ActivityCategory.allCases.map { c -> Point in
-                let s: TimeInterval
-                switch c { case .productive: s = b.productive; case .distracting: s = b.distracting; case .neutral: s = b.neutral; case .offline: s = b.offline }
-                return Point(hour: b.hourStart, category: c, minutes: s / 60)
-            }
-        }
-        Chart(points) { p in
-            BarMark(x: .value("Hour", p.hour, unit: .hour), y: .value("Minutes", p.minutes), width: .ratio(0.7))
-                .foregroundStyle(by: .value("Category", p.category.label))
-                .cornerRadius(2)
-        }
-        .chartForegroundStyleScale(domain: ActivityCategory.allCases.map(\.label), range: ActivityCategory.allCases.map { FB.Data.color($0) })
-        .chartYScale(domain: 0...60)
-        .chartYAxis { AxisMarks(values: [0, 15, 30, 45, 60]) { v in AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5)); AxisValueLabel("\(v.as(Int.self) ?? 0)m") } }
-        .chartXAxis { AxisMarks(values: .stride(by: .hour, count: 2)) { _ in AxisValueLabel(format: .dateTime.hour()) } }
-        .chartLegend(.hidden)
-        .frame(height: 110)
-        .accessibilityLabel("Hourly minutes by category")
-    }
-}
-
-struct RibbonTable: View {
-    let segments: [RibbonSegment]
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack { Text("Start").frame(width: 70, alignment: .leading); Text("End").frame(width: 70, alignment: .leading); Text("Length").frame(width: 70, alignment: .trailing); Text("Category").padding(.leading, 20); Spacer() }
-                .font(.callout).foregroundStyle(.secondary).padding(.vertical, 4)
-            Hairline()
-            ForEach(segments) { s in
-                HStack {
-                    Text(FBFormat.hhmm(s.start)).frame(width: 70, alignment: .leading)
-                    Text(FBFormat.hhmm(s.end)).frame(width: 70, alignment: .leading)
-                    Text(FBFormat.short(s.duration)).frame(width: 70, alignment: .trailing)
-                    HStack { Image(systemName: s.category.symbol); Text(s.label ?? s.category.label) }.padding(.leading, 20)
-                    Spacer()
-                }.monospacedDigit().padding(.vertical, 3)
-            }
-        }
+    private func line<A: View, B: View, C: View, D: View>(@ViewBuilder _ name: () -> A, @ViewBuilder category: () -> B, @ViewBuilder time: () -> C, @ViewBuilder share: () -> D) -> some View {
+        HStack(spacing: 0) {
+            name().frame(maxWidth: .infinity, alignment: .leading)
+            category().frame(width: 200, alignment: .leading)
+            time().frame(width: 110, alignment: .trailing)
+            share().frame(width: 80, alignment: .trailing)
+        }.frame(height: 32)
     }
 }
