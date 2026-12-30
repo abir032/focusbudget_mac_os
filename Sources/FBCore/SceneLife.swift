@@ -15,6 +15,15 @@ public enum SceneMood: String, CaseIterable, Sendable {
         default: .night
         }
     }
+
+    /// The light to show, or nil when the scene is off. Dark mode always uses night (spec PL2 and PL5).
+    public static func light(_ choice: SceneChoice, at date: Date, dark: Bool, calendar: Calendar = .current) -> SceneMood? {
+        switch choice {
+        case .off: nil
+        case .daytime: dark ? .night : .day
+        case .clock: dark ? .night : at(date, calendar: calendar)
+        }
+    }
 }
 
 /// How much may move right now.

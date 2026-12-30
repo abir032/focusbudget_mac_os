@@ -73,6 +73,10 @@ public final class Store: @unchecked Sendable {
           day_key TEXT, reminder_id TEXT, position INTEGER, focus_sec INTEGER DEFAULT 0, state TEXT NOT NULL,
           PRIMARY KEY (day_key, reminder_id)
         );
+        CREATE TABLE IF NOT EXISTS delivery_log (
+          day_key TEXT NOT NULL, topic TEXT NOT NULL, event TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY (day_key, topic, event)
+        );
         CREATE TABLE IF NOT EXISTS chest (id INTEGER PRIMARY KEY, source TEXT, created_utc INTEGER, tier TEXT, opened_utc INTEGER, item_id TEXT, UNIQUE(source));
         """)
     }
@@ -86,13 +90,27 @@ public final class Store: @unchecked Sendable {
     }
 
     public func value<T: Decodable>(_ type: T.Type, for key: String, table: String = "settings") -> T? {
-        let text: String? = try? sync { try db.query("SELECT value FROM \(table) WHERE key = ?", [.text(key)]) { $0.text(0) }.first ?? nil }
-        guard let text, let data = text.data(using: .utf8) else { return nil }
-        return try? JSONDecoder.fb.decode(T.self, from: data)
+        rawValue(for: key, table: table).flatMap { try? JSONDecoder.fb.decode(T.self, from: $0) }
     }
 
-    public func loadSettings() -> AppSettings { value(AppSettings.self, for: "app") ?? AppSettings() }
+    private func rawValue(for key: String, table: String = "settings") -> Data? {
+        let text: String? = try? sync { try db.query("SELECT value FROM \(table) WHERE key = ?", [.text(key)]) { $0.text(0) }.first ?? nil }
+        return text?.data(using: .utf8)
+    }
+
+    public func loadSettings() -> AppSettings { rawValue(for: "app").map(AppSettings.reading) ?? AppSettings() }
     public func saveSettings(_ s: AppSettings) { try? setValue(s, for: "app") }
+
+    // MARK: Messages delivered
+
+    /// Counts of messages sent, answered and ignored. No text, positions or times. Kept for 14 days.
+    public func countDelivery(dayKey: String, topic: String, event: String) {
+        try? sync {
+            _ = try db.run("INSERT INTO delivery_log(day_key, topic, event, count) VALUES(?, ?, ?, 1) ON CONFLICT(day_key, topic, event) DO UPDATE SET count = count + 1",
+                           [.text(dayKey), .text(topic), .text(event)])
+            _ = try db.run("DELETE FROM delivery_log WHERE day_key NOT IN (SELECT DISTINCT day_key FROM delivery_log ORDER BY day_key DESC LIMIT 14)", [])
+        }
+    }
 
     // MARK: Activities
 

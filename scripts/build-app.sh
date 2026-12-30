@@ -24,9 +24,14 @@ cp "$BIN" "$APP/Contents/MacOS/FocusBudget"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/PrivacyInfo.xcprivacy "$APP/Contents/Resources/PrivacyInfo.xcprivacy"
 cp -R Sources/FocusBudget/Resources/Scenes "$APP/Contents/Resources/Scenes"
+cp -R Sources/FocusBudget/Resources/Fonts "$APP/Contents/Resources/Fonts"
 
 ICONSET="$(mktemp -d)/AppIcon.iconset"
-swift scripts/make-icon.swift "$ICONSET"
+mkdir -p "$ICONSET"
+for S in 16 32 128 256 512; do
+  cp "Resources/AppIcon/$S.png" "$ICONSET/icon_${S}x${S}.png"
+  cp "Resources/AppIcon/$((S * 2)).png" "$ICONSET/icon_${S}x${S}@2x.png"
+done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 
 codesign --force --options runtime --entitlements "$ENTITLEMENTS" --sign "$SIGN_ID" "$APP"

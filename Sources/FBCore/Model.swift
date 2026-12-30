@@ -41,11 +41,11 @@ public enum ActivityCategory: String, Codable, CaseIterable, Sendable, Hashable,
         }
     }
 
-    /// SF Symbol that accompanies the colour so category is never colour-only (UI guideline 5.3).
+    /// SF Symbol that accompanies the colour beside the fill pattern (UI guideline 5.3).
     public var symbol: String {
         switch self {
         case .productive: "checkmark.circle"
-        case .distracting: "exclamationmark.triangle"
+        case .distracting: "arrow.triangle.branch"
         case .neutral: "minus.circle"
         case .offline: "figure.walk"
         }
@@ -166,18 +166,19 @@ public struct DayCalendar: Sendable {
 // MARK: - Formatting
 
 public enum FBFormat {
-    /// Short visual form from the UI guideline: `45s`, `32m`, `2h 05m`.
+    /// Short visual form from the UI guideline: `45 s`, `32 min`, `2 h 05 min`, and `2 h` for whole hours.
     public static func short(_ seconds: TimeInterval) -> String {
         let s = max(0, Int(seconds.rounded()))
-        if s < 60 { return "\(s)s" }
+        if s < 60 { return "\(s) s" }
         let totalMin = s / 60
-        if totalMin < 60 { return "\(totalMin)m" }
-        return "\(totalMin / 60)h \(String(format: "%02d", totalMin % 60))m"
+        if totalMin < 60 { return "\(totalMin) min" }
+        if totalMin % 60 == 0 { return "\(totalMin / 60) h" }
+        return "\(totalMin / 60) h \(String(format: "%02d", totalMin % 60)) min"
     }
 
-    /// Minutes-only form for budgets: `60m`.
+    /// Minutes-only form for budgets: `60 min`.
     public static func minutes(_ seconds: TimeInterval) -> String {
-        "\(max(0, Int((seconds / 60).rounded())))m"
+        "\(max(0, Int((seconds / 60).rounded()))) min"
     }
 
     /// Spoken form for VoiceOver: "2 hours 5 minutes".

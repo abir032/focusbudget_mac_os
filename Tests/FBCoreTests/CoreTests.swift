@@ -315,9 +315,9 @@ final class EntitlementTests: XCTestCase {
 
 final class FormatTests: XCTestCase {
     func testDurationFormats() {
-        XCTAssertEqual(FBFormat.short(45), "45s")
-        XCTAssertEqual(FBFormat.short(32 * 60), "32m")
-        XCTAssertEqual(FBFormat.short(125 * 60), "2h 05m")
+        XCTAssertEqual(FBFormat.short(45), "45 s")
+        XCTAssertEqual(FBFormat.short(32 * 60), "32 min")
+        XCTAssertEqual(FBFormat.short(125 * 60), "2 h 05 min")
         XCTAssertEqual(FBFormat.spoken(125 * 60), "2 hours 5 minutes")
     }
     func testDayKeyUsesFourAmBoundary() {

@@ -9,16 +9,16 @@ public enum Role: String, Codable, CaseIterable, Sendable, Identifiable {
         case .designer: "Designer"
         case .writer: "Writer"
         case .student: "Student"
-        case .generic: "Generic"
+        case .generic: "Something else"
         }
     }
     public var blurb: String {
         switch self {
-        case .developer: "Code editors and terminals count as work. Video sites count as distraction."
-        case .designer: "Design tools count as work. Inspiration sites count as work too."
-        case .writer: "Editors, notes and reference sites count as work."
-        case .student: "Study tools count as work. YouTube is neutral because lectures live there."
-        case .generic: "A balanced starting point you can adjust."
+        case .developer: "Xcode, Terminal and GitHub count as work"
+        case .designer: "Figma and Sketch count as work"
+        case .writer: "Pages, Word and Notion count as work"
+        case .student: "YouTube counts as neutral"
+        case .generic: "A balanced start"
         }
     }
 }
@@ -61,10 +61,30 @@ public enum AppearanceChoice: String, Codable, CaseIterable, Sendable, Identifia
     public var label: String { rawValue.capitalized }
 }
 
-public enum AccentChoice: String, Codable, CaseIterable, Sendable, Identifiable {
-    case system, blue, purple, pink, red, orange, yellow, green, graphite
+/// The one colour that marks what is live or chosen (UI guideline 5.1). It never means good or bad.
+public enum LiveColourChoice: String, Codable, CaseIterable, Sendable, Identifiable {
+    case red, system, blue, purple, pink, orange, yellow, green, graphite, ink
     public var id: String { rawValue }
-    public var label: String { rawValue.capitalized }
+    public var label: String {
+        switch self {
+        case .red: "Red (default)"
+        case .system: "System accent"
+        default: rawValue.capitalized
+        }
+    }
+}
+
+/// What the place behind the window does (spec PL1 to PL4).
+public enum SceneChoice: String, Codable, CaseIterable, Sendable, Identifiable {
+    case clock, daytime, off
+    public var id: String { rawValue }
+    public var label: String {
+        switch self {
+        case .clock: "Follow the clock"
+        case .daytime: "Always daytime"
+        case .off: "Off"
+        }
+    }
 }
 
 public enum TonePreset: String, Codable, CaseIterable, Sendable, Identifiable {
@@ -73,15 +93,40 @@ public enum TonePreset: String, Codable, CaseIterable, Sendable, Identifiable {
     public var label: String { rawValue.capitalized }
 }
 
-public enum CompanionCharacter: String, Codable, CaseIterable, Sendable, Identifiable {
-    case pip, moss, dot, none
+/// How far the character may go on the desktop (spec CH2).
+public enum CrewRange: String, Codable, CaseIterable, Sendable, Identifiable {
+    case errands, perch, roam, off
     public var id: String { rawValue }
     public var label: String {
         switch self {
-        case .pip: "Pip"
-        case .moss: "Moss"
-        case .dot: "Dot"
-        case .none: "No companion"
+        case .errands: "Errands only"
+        case .perch: "Perch"
+        case .roam: "Free roam"
+        case .off: "Off the desktop"
+        }
+    }
+    public var blurb: String {
+        switch self {
+        case .errands: "Comes out to tell you something, then leaves"
+        case .perch: "Sits on the Dock or a window edge"
+        case .roam: "Wanders along your window edges"
+        case .off: "Stays in the menu bar"
+        }
+    }
+}
+
+/// What the character may say in person. Anything switched off still arrives as a card or a notification.
+public enum CrewTopic: String, Codable, CaseIterable, Sendable, Identifiable {
+    case drift, budget, meetings, tasks, blocks, breaks
+    public var id: String { rawValue }
+    public var label: String {
+        switch self {
+        case .drift: "When you drift"
+        case .budget: "Budget at 50, 80 and 100 percent"
+        case .meetings: "Ten minutes before a meeting"
+        case .tasks: "The next task"
+        case .blocks: "When a block ends"
+        case .breaks: "Break suggestions"
         }
     }
 }
@@ -103,16 +148,18 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     // Productive Mode and nudges
     public var productiveMode = true
+    /// Turn Productive Mode on when work hours begin.
+    public var modeInWorkHours = false
     public var nudgeLevel: NudgeLevel = .gentle
     public var graceDelaySec = 15
     public var tone: TonePreset = .neutral
-    public var notify50 = true
+    public var notify50 = false
     public var notify80 = true
     public var notify100 = true
     public var extensionsPerDay = 2
     public var respectDND = true
     public var presentingBundleIDs: [String] = ["com.apple.iWork.Keynote", "com.microsoft.Powerpoint"]
-    public var breakReminders = false
+    public var breakReminders = true
 
     // Budget
     public var weekdayBudgetMin = 60
@@ -145,16 +192,24 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var hotkeyLetter = "F"                            // with Control and Option (spec N1)
     public var weeklyReview = true
     public var appearance: AppearanceChoice = .system
-    public var accent: AccentChoice = .system
+    public var liveColour: LiveColourChoice = .red
+    public var scene: SceneChoice = .clock
 
     // Playful layer (spec 5.8)
     public var playfulEnabled = false
     public var reducePlayful = false
     public var rewardNotifications = false
     public var rewardSounds = false
-    public var companion: CompanionCharacter = .none
-    public var companionName = "Pip"
-    public var companionVoice = false
+
+    // The Crew (spec 5.10)
+    public var crewOn = false
+    public var crewLook = CrewMember.mina.look
+    public var crewRange: CrewRange = .errands
+    public var crewSize = 96
+    public var temperament: Temperament = .calm
+    public var crewTopics: [CrewTopic] = CrewTopic.allCases
+    public var crewSounds = false
+    public var activityCorner = true
 
     // Today plan (spec 5.9)
     public var calendarEnabled = false
@@ -171,6 +226,28 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var allDayAsBusyCalendarIDs: [String] = []
 
     public init() {}
+
+    /// Reads saved settings on top of the defaults, one key at a time. A field added or changed in a later version keeps
+    /// its default instead of making every saved choice unreadable.
+    public static func reading(_ data: Data) -> AppSettings {
+        let encoder = JSONEncoder(), decoder = JSONDecoder()
+        guard let saved = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              var merged = (try? encoder.encode(AppSettings())).flatMap({ try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any]
+        else { return AppSettings() }
+        func read(_ object: [String: Any]) -> AppSettings? {
+            (try? JSONSerialization.data(withJSONObject: object)).flatMap { try? decoder.decode(AppSettings.self, from: $0) }
+        }
+        // Up to 0.5 the companion was one of three animals. Whoever had one keeps company.
+        if let old = saved["companion"] as? String, old != "none", saved["crewOn"] == nil { merged["crewOn"] = true }
+        let all = merged.merging(saved.filter { merged[$0.key] != nil }) { $1 }
+        if let s = read(all) { return s }
+        for (key, value) in saved where merged[key] != nil {
+            var next = merged
+            next[key] = value
+            if read(next) != nil { merged = next }
+        }
+        return read(merged) ?? AppSettings()
+    }
 
     public func budgetMinutes(on date: Date, calendar: Calendar = .current) -> Int {
         calendar.isDateInWeekend(date) ? weekendBudgetMin : weekdayBudgetMin
@@ -195,14 +272,14 @@ public struct BlockTemplate: Codable, Hashable, Sendable, Identifiable {
     }
 
     public static let presets: [BlockTemplate] = [
-        .init(id: "gym", name: "Gym", symbol: "dumbbell", defaultMin: 120, rewarded: true),
+        .init(id: "gym", name: "Gym", symbol: "dumbbell", defaultMin: 90, rewarded: true),
         .init(id: "walk", name: "Walk", symbol: "figure.walk", defaultMin: 30, rewarded: true),
         .init(id: "lunch", name: "Lunch", symbol: "fork.knife", defaultMin: 60, rewarded: true),
-        .init(id: "meeting", name: "Meeting", symbol: "person.2", defaultMin: 30, category: .neutral),
+        .init(id: "break", name: "Break", symbol: "cup.and.saucer", defaultMin: 15),
+        .init(id: "meeting", name: "Meeting", symbol: "video", defaultMin: 30, category: .neutral),
         .init(id: "call", name: "Call", symbol: "phone", defaultMin: 20, category: .neutral),
         .init(id: "reading", name: "Reading", symbol: "book", defaultMin: 45),
-        .init(id: "study", name: "Study", symbol: "graduationcap", defaultMin: 60, category: .productive),
-        .init(id: "break", name: "Break", symbol: "cup.and.saucer", defaultMin: 10)
+        .init(id: "study", name: "Study", symbol: "graduationcap", defaultMin: 60, category: .productive)
     ]
 }
 

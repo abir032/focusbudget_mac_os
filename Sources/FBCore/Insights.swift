@@ -72,3 +72,56 @@ public enum Insights {
         return tail.prefix(1).uppercased() + tail.dropFirst()
     }
 }
+
+/// The plain sentences under each chart (UI guideline 8.1). One fact each, no judgement.
+public enum ChartWords {
+    /// "49 minutes used. At this pace the rest lasts until about 17:25."
+    public static func pace(_ b: BudgetState, first: Date?, now: Date, dayEnd: Date, calendar: Calendar = .current) -> String {
+        if b.overBySec > 0 { return "\(count(b.usedMinutes)) used, \(count(Int(b.overBySec / 60))) past the budget." }
+        guard b.usedSec >= 60, let first, now.timeIntervalSince(first) > 1800 else {
+            return b.usedSec < 60 ? "Nothing used yet." : "\(count(b.usedMinutes)) used."
+        }
+        let until = now.addingTimeInterval(b.remainingSec / (b.usedSec / now.timeIntervalSince(first)))
+        if until >= dayEnd { return "\(count(b.usedMinutes)) used. At this pace the rest lasts all day." }
+        let five = Date(timeIntervalSinceReferenceDate: (until.timeIntervalSinceReferenceDate / 300).rounded() * 300)
+        return "\(count(b.usedMinutes)) used. At this pace the rest lasts until about \(FBFormat.hhmm(five, calendar: calendar))."
+    }
+
+    public static func longest(_ s: DaySummary, calendar: Calendar = .current) -> String {
+        guard s.longestFocus >= 5 * 60 else { return "No long stretch of focus yet." }
+        let start = s.longestFocusStart.map { ", starting at \(FBFormat.hhmm($0, calendar: calendar))" } ?? ""
+        return "Your longest stretch was \(FBFormat.short(s.longestFocus))\(start)."
+    }
+
+    /// Which half of the day the distraction came from, for a finished day.
+    public static func distractionPart(_ slices: [TimeSlice], calendar: Calendar = .current) -> String? {
+        var parts = [0.0, 0.0, 0.0]
+        for s in slices where s.category == .distracting {
+            let h = calendar.component(.hour, from: s.start)
+            parts[h < 12 ? 0 : h < 17 ? 1 : 2] += s.duration
+        }
+        let total = parts.reduce(0, +)
+        guard total >= 600, let top = parts.indices.max(by: { parts[$0] < parts[$1] }), parts[top] / total > 0.5 else { return nil }
+        return "Most of the distraction came \(["before noon", "in the afternoon", "in the evening"][top])."
+    }
+
+    /// "Two", for the start of a sentence. Digits from eleven on.
+    public static func word(_ n: Int) -> String {
+        let words = ["None", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"]
+        return words.indices.contains(n) ? words[n] : "\(n)"
+    }
+
+    public static func list(_ names: [String]) -> String {
+        guard names.count > 1 else { return names.first ?? "" }
+        return names.dropLast().joined(separator: ", ") + " and " + names.last!
+    }
+
+    /// "19 minutes less than the week before"
+    public static func change(_ now: TimeInterval, from before: TimeInterval, than: String) -> String {
+        let d = now - before
+        if abs(d) < 60 { return "About the same as \(than)" }
+        return "\(FBFormat.spoken(abs(d))) \(d < 0 ? "less" : "more") than \(than)"
+    }
+
+    static func count(_ n: Int) -> String { n == 1 ? "1 minute" : "\(n) minutes" }
+}

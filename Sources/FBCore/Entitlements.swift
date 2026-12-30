@@ -65,14 +65,14 @@ public enum ProFeature: String, CaseIterable, Sendable, Identifiable {
     case todayPlan, widgets, playfulLayer
     public var id: String { rawValue }
 
-    /// Pro features this build actually ships. Widgets, Focus Filter, Shortcuts and the weekly review are specified but not built yet,
+    /// Pro features this build actually ships. Widgets, Focus Filter and Shortcuts are specified but not built yet,
     /// so they are not listed to people deciding whether to buy.
-    public static var shipped: [ProFeature] { allCases.filter { $0 != .widgets && $0 != .weeklyReview } }
+    public static var shipped: [ProFeature] { allCases.filter { $0 != .widgets } }
 
     public var title: String {
         switch self {
         case .websiteTracking: "Website tracking"
-        case .escalation: "Firm and Strict nudges"
+        case .escalation: "Firm and Strict reminders"
         case .scheduledBlocks: "Scheduled blocks"
         case .caps: "App caps"
         case .monthView: "Month view"
@@ -80,7 +80,7 @@ public enum ProFeature: String, CaseIterable, Sendable, Identifiable {
         case .blockStats: "Block stats"
         case .todayPlan: "Today plan"
         case .widgets: "Widgets, Focus Filter and Shortcuts"
-        case .playfulLayer: "Playful layer"
+        case .playfulLayer: "The whole crew"
         }
     }
 
@@ -90,12 +90,12 @@ public enum ProFeature: String, CaseIterable, Sendable, Identifiable {
         case .escalation: "Brings the reminder card back, or hides distracting apps, once the budget is gone."
         case .scheduledBlocks: "Starts recurring blocks such as Gym on its own."
         case .caps: "Caps a single app or site, such as Reddit at 15 minutes."
-        case .monthView: "A calendar heatmap of your Focus Score."
+        case .monthView: "Your Focus Score, day by day."
         case .weeklyReview: "A Monday summary with one suggested change."
         case .blockStats: "Time spent in each block over a period."
         case .todayPlan: "Finds focus windows in your calendar and names the task to return to."
         case .widgets: "Today's score and budget on your desktop."
-        case .playfulLayer: "A companion, coins and a journey earned from real work."
+        case .playfulLayer: "Every outfit and temperament, with coins and a Journey earned from real work."
         }
     }
 }

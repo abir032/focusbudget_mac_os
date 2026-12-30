@@ -205,7 +205,7 @@ public enum QuestLogic {
         case "under-budget":
             let left = max(0, Int((summary.budgetSec - summary.distractingInScope) / 60))
             return .init(template: t, done: dayClosed && summary.distractingInScope <= summary.budgetSec,
-                         detail: summary.distractingInScope > summary.budgetSec ? "Over budget today" : "\(left)m of budget left")
+                         detail: summary.distractingInScope > summary.budgetSec ? "Over budget today" : "\(left) \(left == 1 ? "minute" : "minutes") left")
         case "stretch-45":
             return .init(template: t, done: summary.focusStretches45 > 0,
                          detail: "Longest stretch so far: \(FBFormat.short(summary.longestFocus))")
