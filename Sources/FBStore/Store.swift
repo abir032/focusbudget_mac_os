@@ -167,6 +167,7 @@ public final class Store: @unchecked Sendable {
                 try db.run("DELETE FROM block_instance")
                 try db.run("DELETE FROM focus_window")
                 try db.run("DELETE FROM plan_item")
+                try db.run("DELETE FROM delivery_log")
             }
         }
     }

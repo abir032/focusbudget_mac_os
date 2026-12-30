@@ -73,7 +73,7 @@ extension AppModel {
         let (_, meetings) = calendarWindows()
         let inMeeting = meetings.contains { $0.interval.contains(now) }
         return CrewFacts(now: now, dayKey: dayKey, crewOn: settings.crewOn, range: settings.crewRange, topics: Set(settings.crewTopics),
-                         mayAppear: !crewHidden && !DeskSurfaces.fullScreenAppInFront && !inMeeting && !ProcessInfo.processInfo.isLowPowerModeEnabled
+                         mayAppear: !crewHidden && !DeskSurfaces.fullScreenAppInFront && !inMeeting && !Power.saving
                             && (activeBlock == nil || director.queue.first?.kind == .blockDone),
                          secondsSinceInput: typed)
     }

@@ -37,11 +37,15 @@ struct CrewView: NSViewRepresentable {
     /// Pictures in lists do not move.
     var still = false
     var facingRight = false
+    /// Wind and fish of the scene it stands in.
+    var link: StageLink?
+    var always = false
 
     func makeNSView(context: Context) -> CrewNSView { CrewNSView() }
     func updateNSView(_ v: CrewNSView, context: Context) {
         v.still = still
-        v.inWindow = true
+        v.inWindow = !always
+        v.stage = link; link?.crew = v
         v.facingRight = facingRight
         v.strap = NSColor(live.mark)
         v.worn = look == nil ? model.wornItems : []
@@ -68,7 +72,9 @@ class CrewNSView: NSView {
     var facingRight = false { didSet { if facingRight != oldValue { show() } } }
     /// Extra lean and swing while it is carried.
     var adjust: ((inout CrewPose) -> Void)?
-    var forcedGaze: CGPoint?
+    /// The scene around it, if there is one.
+    weak var stage: StageLink?
+    static var pretendInFront = false
 
     private var now = CrewPose()
     private var speeds = [Double](repeating: 0, count: Joint.allCases.count)
@@ -103,14 +109,14 @@ class CrewNSView: NSView {
         layer?.masksToBounds = false
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         setAccessibilityElement(false)
-        for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+        for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification, Power.changed] {
             NotificationCenter.default.addObserver(self, selector: #selector(conditionsChanged), name: name, object: nil)
         }
     }
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    private var reduceMotion: Bool { still || ProcessInfo.processInfo.isLowPowerModeEnabled || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-    private var mayMove: Bool { window?.isVisible == true && !reduceMotion && (!inWindow || NSApp.isActive) }
+    private var reduceMotion: Bool { still || Power.saving || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    private var mayMove: Bool { window?.isVisible == true && !reduceMotion && (!inWindow || NSApp.isActive || Self.pretendInFront) }
 
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); window == nil ? stop() : wake() }
     override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); show() }
@@ -204,19 +210,23 @@ class CrewNSView: NSView {
         guard mayMove else { wake(); return }
         let t = l.timestamp, dt = last == 0 ? 1 / 30 : min(0.05, t - last)
         last = t
-        if act == .gesture(.walk), adjust == nil, t - started > 0.35, abs(level - shownLevel) < 0.03 { loopWalk(); return }
+        if act == .gesture(.walk), adjust == nil, t - started > 0.35, stage?.busy != true, abs(level - shownLevel) < 0.03 { loopWalk(); return }
         var target = act.pose(at: (t - started) * speed, still: false)
         adjust?(&target)
 
         // Pupils first, then the face, then the head.
         cursor = NSEvent.mouseLocation
-        if act.watchesCursor, let g = forcedGaze ?? gaze() {
+        let fish = stage?.fish, wind = stage?.gust ?? 0
+        if act.watchesCursor || (fish != nil && act == .gesture(.walk)), let g = gaze(at: fish ?? cursor) {
             target[.eyeX] = g.x * 2.7; target[.eyeY] = g.y * 2.1
             if !target.walking { target[.faceX] = g.x * 2.3; target[.head] += g.x * 4.5 }
         }
 
+        // A gust pushes it a little.
+        target[.lean] += wind * 2.4; target[.head] += wind * 3.5
+
         // Two half steps keep the stiff springs steady at 30 frames a second.
-        var moving = act.keepsMoving || adjust != nil
+        var moving = act.keepsMoving || adjust != nil || stage?.busy == true
         for _ in 0..<2 {
             for j in Joint.allCases {
                 let i = j.rawValue
@@ -245,11 +255,11 @@ class CrewNSView: NSView {
         if !moving { rest() }
     }
 
-    /// Where the cursor is from the eyes, each way -1 to 1. Nil when it is far away.
-    private func gaze() -> CGPoint? {
+    /// Where a point of the screen is from the eyes, each way -1 to 1. Nil when it is far away.
+    private func gaze(at p: CGPoint) -> CGPoint? {
         guard let window else { return nil }
         let eyes = window.convertPoint(toScreen: convert(CGPoint(x: bounds.midX, y: bounds.height * 0.17), to: nil))
-        let dx = cursor.x - eyes.x, dy = eyes.y - cursor.y, d = hypot(dx, dy)
+        let dx = p.x - eyes.x, dy = eyes.y - p.y, d = hypot(dx, dy)
         guard d > 1, d < 700 else { return nil }
         let g = min(1, d / 110)
         return CGPoint(x: dx / d * g * (facingRight ? -1 : 1), y: dy / d * g)
@@ -349,18 +359,21 @@ struct CrewStage: View {
     /// Set for scenes that should stay plain water, such as the popover.
     var calm = false
     var showsCrew = true
+    /// Keeps moving while its window is behind another app.
+    var always = false
+    @State private var link = StageLink()
 
     var body: some View {
         let mood = model.sceneMood(dark: scheme == .dark)
         GeometryReader { g in
             ZStack(alignment: .bottomLeading) {
-                if let mood { SceneView(mood: mood, productiveMode: calm || model.settings.productiveMode, focus: focus, zones: [.init(x: 0.05...0.3, y: 0.76...0.86), .init(x: 0.74...0.95, y: 0.76...0.86)]).id(mood) }
+                if let mood { SceneView(mood: mood, productiveMode: calm || model.settings.productiveMode, focus: focus, zones: [.init(x: 0.05...0.3, y: 0.76...0.86), .init(x: 0.74...0.95, y: 0.76...0.86)], link: link, always: always) }
                 else { FB.Ink.paperSunk }
                 Pier(night: mood == .night).frame(width: pierWidth, height: pierHeight).offset(x: g.size.width * x - pierWidth / 2, y: pierHeight - pierShows)
                 if showsCrew {
                     let feet = pierShows - pierHeight * 0.3
                     Ellipse().fill(Color.black.opacity(0.28)).frame(width: figure * 0.34, height: 9).offset(x: g.size.width * x - figure * 0.17, y: -feet + 4)
-                    CrewView(act: act, look: look).frame(width: figure, height: figure).offset(x: g.size.width * x - figure / 2, y: -feet + figure * (1 - CrewArt.floor / CrewArt.frame.height))
+                    CrewView(act: act, look: look, link: link, always: always).frame(width: figure, height: figure).offset(x: g.size.width * x - figure / 2, y: -feet + figure * (1 - CrewArt.floor / CrewArt.frame.height))
                 }
             }
         }

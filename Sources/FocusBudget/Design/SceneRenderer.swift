@@ -3,13 +3,13 @@ import FBCore
 
 /// The still art for one light, cropped to a view the way CSS `object-fit: cover` does.
 struct ScenePicture {
-    /// Stored upside down, so it draws upright in a flipped view without a transform for every row of water.
+    /// Upright for layers. Otherwise upside down, so it draws upright in a flipped view without a transform for every row of water.
     let image: CGImage
     let size: CGSize
     let horizon: CGFloat
 
     /// - focus: which part stays in view when the art is larger than the view, 0 to 1 on each axis.
-    init?(mood: SceneMood, size: CGSize, scale: CGFloat, focus: CGPoint) {
+    init?(mood: SceneMood, size: CGSize, scale: CGFloat, focus: CGPoint, upright: Bool = false) {
         guard size.width >= 1, size.height >= 1, let art = Self.art(mood) else { return nil }
         let iw = CGFloat(art.width), ih = CGFloat(art.height), c = max(size.width / iw, size.height / ih)
         let ox = (iw * c - size.width) * focus.x, oy = (ih * c - size.height) * focus.y
@@ -18,7 +18,7 @@ struct ScenePicture {
                                   bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
         ctx.interpolationQuality = .high
         ctx.scaleBy(x: scale, y: scale)
-        ctx.scaleBy(x: 1, y: -1)      // upside down, with the top of the crop on the bitmap's bottom row
+        if upright { ctx.translateBy(x: 0, y: size.height) } else { ctx.scaleBy(x: 1, y: -1) }      // upside down: the top of the crop is on the bitmap's bottom row
         ctx.draw(art, in: CGRect(x: -ox, y: oy - ih * c, width: iw * c, height: ih * c))
         guard let made = ctx.makeImage() else { return nil }
         image = made; self.size = size
@@ -55,7 +55,12 @@ enum SceneRenderer {
         drawStill(g, p)
         guard s.hasWater else { return }
         water(g, p, s)
-        guard !s.waterOnly else { return }
+        life(g, s)
+    }
+
+    /// Everything above the water: glints, wind, leaves, birds, fish and rings.
+    static func life(_ g: CGContext, _ s: SceneLife) {
+        guard s.hasWater, !s.waterOnly else { return }
         let ink: Ink = switch s.mood { case .dawn: dawn; case .day: day; case .dusk: dusk; case .night: night }
         g.setLineCap(.round); g.setLineJoin(.round)
         glints(g, s, ink)
@@ -68,9 +73,11 @@ enum SceneRenderer {
         rings(g, s, ink)
     }
 
+    static func rowHeight(_ s: SceneLife) -> Double { s.height > 600 ? 3 : 2 }
+
     /// One thin row at a time.
     private static func water(_ g: CGContext, _ p: ScenePicture, _ s: SceneLife) {
-        let rowHeight = s.height > 600 ? 3.0 : 2.0
+        let rowHeight = rowHeight(s)
         var y = s.horizon.rounded(.down)
         while y < s.height {
             let m = s.waterShift(y: y)

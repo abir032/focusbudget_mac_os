@@ -36,6 +36,11 @@ Newest first. Version numbers follow the design package.
 ### Fixed
 
 - The main window fits its width: three layouts for 1100 points and up, 900 to 1099, and down to 780, the new smallest width. Before, a smaller window cut off both sides.
+- The water in the scene is moved by Core Animation instead of being drawn again for every frame.
+- The character leans in a gust of wind and looks at a fish that jumps. Fish also jump where you choose a character, and the popover has wind, birds and fish while paused or in a block.
+- The character and the scene in the guided break move while another app is in front.
+- Nothing animates on battery below 20%.
+- Delete all also removes the counts of reminders.
 - Settings opened from the menu bar had a system title bar over its tabs.
 - Menus in Settings and Apps & Sites are ink, not the live colour, and the chosen part of a switch such as Size shows in dark mode.
 - The close, minimise and zoom buttons sit inside the sidebar panel, and inside the tab bar of the Settings window.

@@ -120,7 +120,7 @@ struct BreakView: View {
                 .padding(20).background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(FB.Ink.paper)).padding(8)
             }
             .background {
-                CrewStage(act: .gesture(s.paused ? .stand : step.gesture), figure: 288, x: 0.5, pierWidth: 260, pierHeight: 72, pierShows: 270, radius: 0, focus: CGPoint(x: 0.6, y: 0.5), showsCrew: model.settings.crewOn)
+                CrewStage(act: .gesture(s.paused ? .stand : step.gesture), figure: 288, x: 0.5, pierWidth: 260, pierHeight: 72, pierShows: 270, radius: 0, focus: CGPoint(x: 0.6, y: 0.5), showsCrew: model.settings.crewOn, always: true)
             }
             .frame(width: 400, height: 600).font(.system(size: 13)).foregroundStyle(FB.Ink.ink)
             .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
@@ -409,7 +409,7 @@ final class CrewController: NSObject, CrewPresenter {
             } else { perchedOn = nil; errand = Task { [weak self] in await self?.fall() }; return }
         }
         crew?.act = model.crewAlongside
-        let calm = model.activeBlock == nil && !ProcessInfo.processInfo.isLowPowerModeEnabled && !reduceMotion && model.crewFacts().secondsSinceInput > 2
+        let calm = model.activeBlock == nil && !Power.saving && !reduceMotion && model.crewFacts().secondsSinceInput > 2
         if s.crewRange == .roam, model.isPro, !s.productiveMode, calm, Date() > nextStroll {
             nextStroll = Date().addingTimeInterval(.random(in: 180...420))
             let edge = perchedOn.flatMap { on in DeskSurfaces.windows().first { $0.id == on.id }?.frame } ?? screen.visibleFrame

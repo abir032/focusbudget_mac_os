@@ -176,6 +176,7 @@ struct JourneyScene: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
 
+    @State private var link = StageLink()
     private var mood: SceneMood {
         switch model.equippedItem(slot: "backdrop")?.id {
         case "dusk": .dusk
@@ -189,11 +190,11 @@ struct JourneyScene: View {
         GeometryReader { g in
             let share = min(1, model.journeyPosition.hoursIntoRegion / JourneyLogic.hoursPerRegion)
             SceneView(mood: mood, productiveMode: model.settings.productiveMode, focus: CGPoint(x: 0.5, y: 0.565),
-                      zones: [.init(x: 0.05...0.4, y: 0.80...0.84), .init(x: 0.55...0.95, y: 0.80...0.84)])
+                      zones: [.init(x: 0.05...0.4, y: 0.80...0.84), .init(x: 0.55...0.95, y: 0.80...0.84)], link: link)
             ZStack(alignment: .bottomLeading) {
                 Pier(night: mood == .night, planks: Int(g.size.width / 38), flat: true).frame(height: 52).offset(y: 12)
                 if model.settings.crewOn, !model.settings.reducePlayful {
-                    CrewView(act: .gesture(.walk), facingRight: true).frame(width: 172, height: 172).offset(x: 10 + (g.size.width - 192) * share, y: -26)
+                    CrewView(act: .gesture(.walk), facingRight: true, link: link).frame(width: 172, height: 172).offset(x: 10 + (g.size.width - 192) * share, y: -26)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)

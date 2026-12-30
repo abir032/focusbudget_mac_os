@@ -19,7 +19,7 @@ struct CrewLineUp: View {
         let mood = model.sceneMood(dark: scheme == .dark)
         GeometryReader { g in
             ZStack(alignment: .bottom) {
-                if let mood { SceneView(mood: mood, productiveMode: false, focus: CGPoint(x: 0.5, y: 0.5), zones: []).id(mood) } else { FB.Ink.paperSunk }
+                if let mood { SceneView(mood: mood, productiveMode: false, focus: CGPoint(x: 0.5, y: 0.5), zones: [.init(x: 0.06...0.94, y: 0.74...0.92)]) } else { FB.Ink.paperSunk }
                 Pier(night: mood == .night, planks: 15).frame(width: g.size.width * 0.84, height: 76).offset(y: 28)
                 HStack(spacing: 0) {
                     ForEach(CrewMember.allCases) { m in

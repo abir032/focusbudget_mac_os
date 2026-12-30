@@ -28,6 +28,37 @@ enum Snapshotter {
         }
     }
 
+    private static func cpu() -> Double { var u = rusage(); getrusage(RUSAGE_SELF, &u); return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6 }
+
+    /// `--only=cost`: what the menu bar window and the guided break use, with and without the scene and the character. About 25 seconds.
+    private static func cost(_ model: AppModel) async {
+        if CGDisplayIsAsleep(CGMainDisplayID()) != 0 { print("The display is off, so nothing moves and these figures mean nothing.") }
+        func measure(_ step: String, _ view: some View, _ size: CGSize) async {
+            let host = NSHostingController(rootView: view.environment(model).themed(model))
+            let p = NSPanel(contentRect: CGRect(origin: CGPoint(x: 200, y: 200), size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            p.contentViewController = host; p.level = .popUpMenu; p.isReleasedWhenClosed = false; p.hidesOnDeactivate = false
+            p.setContentSize(size)
+            p.orderFrontRegardless()
+            try? await Task.sleep(for: .milliseconds(1500))
+            let c = cpu(); try? await Task.sleep(for: .seconds(2.5))
+            print(String(format: "%@: %.1f%% of one core", step, (cpu() - c) / 2.5 * 100))
+            p.orderOut(nil); p.contentViewController = nil
+        }
+        SceneNSView.pretendInFront = true; CrewNSView.pretendInFront = true
+        let scene = model.settings.scene, size = CGSize(width: 380, height: 660)
+        await measure("popover", PopoverView(), size)
+        model.settings.scene = .off
+        await measure("popover, no scene", PopoverView(), size)
+        model.settings.crewOn = false
+        await measure("popover, no scene, no character", PopoverView(), size)
+        model.settings.scene = scene
+        await measure("popover, no character", PopoverView(), size)
+        model.settings.crewOn = true
+        model.breakSession = BreakSession(.stretch, wheelchair: false)
+        await measure("guided break", BreakView(), CGSize(width: 400, height: 600))
+        model.breakSession = nil
+    }
+
     /// `--only=desk`: one errand on the real desktop, about ten seconds. Saves each panel and prints where it stood.
     private static func desk(_ model: AppModel, _ dir: String) async {
         let m = CrewLines.drift(minutes: 11, app: "Xcode", tone: .neutral, now: model.now)
@@ -45,7 +76,6 @@ enum Snapshotter {
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/desk-\(step)-\(i).png"))
             }
         }
-        func cpu() -> Double { var u = rusage(); getrusage(RUSAGE_SELF, &u); return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6 }
         func measure(_ step: String, _ seconds: Double) async {
             let c = cpu(); try? await Task.sleep(for: .seconds(seconds))
             print(String(format: "%@: %.1f%% of one core", step, (cpu() - c) / seconds * 100))
@@ -147,6 +177,16 @@ enum Snapshotter {
         }
         if filter?.contains("real") == true { model.settingsTab = .crew; await real(model, dir, openDashboard, openSettings) }
         if filter?.contains("layers") == true { layers(dir) }
+        if filter?.contains("layers") == true {
+            for (mood, size) in [(SceneMood.day, CGSize(width: 400, height: 600)), (.night, CGSize(width: 364, height: 196))] {
+                let v = SceneNSView(mood: mood, focus: CGPoint(x: 0.5, y: 0.5), zones: [.init(x: 0.2...0.8, y: 0.8...0.9)])
+                v.frame = CGRect(origin: .zero, size: size)
+                let c = v.compare(), t = v.timeFrame()
+                print(String(format: "scene %.0f x %.0f: %.2f ms a frame as layers, %.2f ms drawn", size.width, size.height, t.layers, t.drawing))
+                for (n, i) in [("layers", c.layers), ("drawing", c.drawing)] { if let i { try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/scene-\(mood.rawValue)-\(n).png")) } }
+            }
+        }
+        if filter?.contains("cost") == true { await cost(model) }
         if filter?.contains("desk") == true { await desk(model, dir) }
     }
 }
@@ -192,3 +232,4 @@ enum SceneFrames {
         return ok ? 0 : 1
     }
 }
+
