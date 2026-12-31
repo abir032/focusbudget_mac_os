@@ -17,6 +17,7 @@ Newest first. Version numbers follow the design package.
 - Four lights that follow the clock. A light bought in the shop fixes the light on the Journey.
 - `--scene-frames=<dir>` prints the cost of drawing the scene. `--snapshot=<dir> --only=desk` runs one errand on the desktop and prints its cost.
 - `CLAUDE.md`, this changelog, and `.claude/` with a verify skill.
+- `docs/UAT.md`: every feature as tests to carry out by hand.
 
 ### Changed
 
